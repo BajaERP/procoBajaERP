@@ -9,7 +9,7 @@ import {
 } from '../../services/atividades/backlog'
 import type {
 	Atividade,
-	CapacidadesAtividade,
+	CapacidadesBacklogAtividade,
 	FiltrosBacklog,
 	OpcoesBacklog,
 } from '../../services/atividades/tipos'
@@ -38,7 +38,7 @@ type EstadoLista =
 
 type Formulario = { modo: 'criar' } | { modo: 'editar'; atividade: Atividade }
 
-const SEM_CAPACIDADES_DA_ATIVIDADE: CapacidadesAtividade = {
+const SEM_CAPACIDADES_DA_ATIVIDADE: CapacidadesBacklogAtividade = {
 	editar: false,
 	arquivar: false,
 }
@@ -61,7 +61,7 @@ export default function BacklogPage() {
 	const [revisao, setRevisao] = useState(0)
 	const [detalhe, setDetalhe] = useState<Atividade | null>(null)
 	const [capacidadesDetalhe, setCapacidadesDetalhe] =
-		useState<CapacidadesAtividade | null>(null)
+		useState<CapacidadesBacklogAtividade | null>(null)
 	const [formulario, setFormulario] = useState<Formulario | null>(null)
 	const [arquivando, setArquivando] = useState<Atividade | null>(null)
 	const [focarTitulo, setFocarTitulo] = useState(false)

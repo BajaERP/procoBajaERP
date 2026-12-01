@@ -6,19 +6,84 @@ import {
 	type AtorBacklog,
 	type CapacidadesAtividade,
 	type CapacidadesBacklog,
+	type CapacidadesBacklogAtividade,
+	type CapacidadesQuadro,
 	type ErrosAtividade,
+	type EstadoAtividade,
 	type FiltrosBacklog,
+	type FiltrosQuadro,
 	type NovaAtividade,
+	type OpcaoPessoa,
+	type AtividadeNoQuadro,
 } from './tipos.ts'
 
 export const TITULO_MAXIMO = 180
 export const DESCRICAO_MAXIMA = 2000
+export const MOTIVO_MAXIMO = 1000
 
 export const CAPACIDADES_NENHUMA: CapacidadesBacklog = {
 	consultar: false,
 	criar: false,
 	editar: false,
 	arquivar: false,
+}
+
+export const CAPACIDADES_QUADRO_NENHUMA: CapacidadesQuadro = {
+	consultar: false,
+	atualizarAndamento: false,
+	reabrir: false,
+}
+
+export interface TransicaoQuadro {
+	para: EstadoAtividade
+	rotulo: string
+	/** Reabrir uma Concluída exige motivo. */
+	exigeMotivo: boolean
+}
+
+/**
+ * Transições descritas no domínio. Iniciar e retomar levam a Em andamento;
+ * reabrir uma Concluída também. Pausar e concluir partem de Em andamento.
+ */
+export const TRANSICOES_QUADRO: Record<EstadoAtividade, TransicaoQuadro[]> = {
+	'nao-iniciada': [
+		{ para: 'em-andamento', rotulo: 'Iniciar', exigeMotivo: false },
+	],
+	'em-andamento': [
+		{ para: 'pausada', rotulo: 'Pausar', exigeMotivo: false },
+		{ para: 'concluida', rotulo: 'Concluir', exigeMotivo: false },
+	],
+	pausada: [{ para: 'em-andamento', rotulo: 'Retomar', exigeMotivo: false }],
+	concluida: [{ para: 'em-andamento', rotulo: 'Reabrir', exigeMotivo: true }],
+}
+
+/** Transições que o perfil pode executar sobre a Atividade no estado atual. */
+export function transicoesDisponiveis(
+	estado: EstadoAtividade,
+	capacidades: Pick<CapacidadesAtividade, 'atualizarAndamento' | 'reabrir'>,
+): TransicaoQuadro[] {
+	return TRANSICOES_QUADRO[estado].filter((transicao) =>
+		transicao.exigeMotivo
+			? capacidades.reabrir
+			: capacidades.atualizarAndamento,
+	)
+}
+
+export function transicaoPermitida(
+	de: EstadoAtividade,
+	para: EstadoAtividade,
+): boolean {
+	return TRANSICOES_QUADRO[de].some((transicao) => transicao.para === para)
+}
+
+export function rotuloTransicao(
+	de: EstadoAtividade,
+	para: EstadoAtividade,
+): string {
+	return (
+		TRANSICOES_QUADRO[de].find((transicao) => transicao.para === para)
+			?.rotulo ?? para
+	)
 }
 
 export function capacidadesPorPerfil(
@@ -32,6 +97,23 @@ export function capacidadesPorPerfil(
 		return { consultar: true, criar: true, editar: true, arquivar: true }
 	}
 	return { consultar: true, criar: false, editar: false, arquivar: false }
+}
+
+/**
+ * Capacidades gerais do perfil no Quadro. A capacidade concreta depende da
+ * Atividade: use `capacidadesDeAndamento`.
+ */
+export function capacidadesQuadroPorPerfil(
+	perfil: UserRole | null | undefined,
+): CapacidadesQuadro {
+	if (!perfil) return { ...CAPACIDADES_QUADRO_NENHUMA }
+	if (perfil === 'capitao' || perfil === 'gestor')
+		return { consultar: true, atualizarAndamento: true, reabrir: true }
+	if (perfil === 'lider')
+		return { consultar: true, atualizarAndamento: true, reabrir: true }
+	if (perfil === 'membro')
+		return { consultar: true, atualizarAndamento: true, reabrir: false }
+	return { consultar: true, atualizarAndamento: false, reabrir: false }
 }
 
 export function podeAdministrarCompartilhada(
@@ -48,7 +130,7 @@ export function podeAdministrarCompartilhada(
 export function capacidadesDaAtividade(
 	ator: AtorBacklog,
 	atividade: Pick<Atividade, 'subsistemaIds' | 'arquivada'>,
-): CapacidadesAtividade {
+): CapacidadesBacklogAtividade {
 	if (atividade.arquivada) return { editar: false, arquivar: false }
 	if (ator.perfil === 'capitao' || ator.perfil === 'gestor')
 		return { editar: true, arquivar: true }
@@ -58,6 +140,67 @@ export function capacidadesDaAtividade(
 		atividade.subsistemaIds.length === 1 &&
 		atividade.subsistemaIds[0] === ator.subsistemaId
 	return { editar: exclusiva, arquivar: exclusiva }
+}
+
+/**
+ * Capacidades de andamento sobre uma Atividade concreta.
+ * - Capitão e Gestor atualizam qualquer Atividade e podem reabrir.
+ * - Líder atualiza as Atividades que envolvem o seu subsistema; reabre apenas
+ *   as exclusivas dele.
+ * - Membro atualiza apenas aquelas pelas quais é Responsável ativo.
+ * - Orientador apenas consulta.
+ * Atividades arquivadas ou presas a uma Sprint encerrada são somente leitura:
+ * o Quadro não reescreve o resultado gravado no encerramento.
+ */
+export function capacidadesDeAndamento(
+	ator: AtorBacklog,
+	atividade: Pick<
+		Atividade,
+		'subsistemaIds' | 'arquivada' | 'responsaveis'
+	> & { sprintEncerrada?: boolean },
+): Pick<CapacidadesAtividade, 'atualizarAndamento' | 'reabrir'> {
+	if (atividade.arquivada || atividade.sprintEncerrada)
+		return { atualizarAndamento: false, reabrir: false }
+	if (ator.perfil === 'capitao' || ator.perfil === 'gestor')
+		return { atualizarAndamento: true, reabrir: true }
+	if (ator.perfil === 'lider') {
+		if (ator.subsistemaId === null)
+			return { atualizarAndamento: false, reabrir: false }
+		const envolvido = atividade.subsistemaIds.includes(ator.subsistemaId)
+		const exclusiva =
+			atividade.subsistemaIds.length === 1 &&
+			atividade.subsistemaIds[0] === ator.subsistemaId
+		return { atualizarAndamento: envolvido, reabrir: exclusiva }
+	}
+	if (ator.perfil === 'membro')
+		return {
+			atualizarAndamento: responsavelAtivo(
+				atividade.responsaveis,
+				ator.id,
+			),
+			reabrir: false,
+		}
+	return { atualizarAndamento: false, reabrir: false }
+}
+
+export function responsavelAtivo(
+	responsaveis: Pick<OpcaoPessoa, 'id' | 'ativo'>[],
+	pessoaId: string,
+): boolean {
+	return responsaveis.some((item) => item.id === pessoaId && item.ativo)
+}
+
+export function capacidadesCompletas(
+	ator: AtorBacklog,
+	atividade: Pick<
+		Atividade,
+		'subsistemaIds' | 'arquivada' | 'responsaveis'
+	> & { sprintEncerrada?: boolean },
+): CapacidadesAtividade {
+	return {
+		...capacidadesDaAtividade(ator, atividade),
+		...capacidadesDeAndamento(ator, atividade),
+	}
 }
 
 export function atividadeCompartilhada(
@@ -154,6 +297,46 @@ export function filtrarBacklog(
 				),
 		)
 		.sort(compararAtividades)
+}
+
+export function filtrarQuadro(
+	atividades: AtividadeNoQuadro[],
+	filtros: FiltrosQuadro,
+): AtividadeNoQuadro[] {
+	const subsistemaId = filtros.subsistemaId ?? ''
+	const responsavelId = filtros.responsavelId ?? ''
+
+	return atividades
+		.filter(
+			(atividade) =>
+				!subsistemaId || atividade.subsistemaIds.includes(subsistemaId),
+		)
+		.filter(
+			(atividade) =>
+				!responsavelId ||
+				atividade.responsaveis.some(
+					(item) => item.id === responsavelId,
+				),
+		)
+		.sort(compararQuadro)
+}
+
+const ORDEM_ESTADOS: Record<EstadoAtividade, number> = {
+	'nao-iniciada': 0,
+	'em-andamento': 1,
+	pausada: 2,
+	concluida: 3,
+}
+
+function compararQuadro(a: AtividadeNoQuadro, b: AtividadeNoQuadro): number {
+	if (a.estado !== b.estado)
+		return ORDEM_ESTADOS[a.estado] - ORDEM_ESTADOS[b.estado]
+	if (a.prazo !== b.prazo) {
+		if (a.prazo === null) return 1
+		if (b.prazo === null) return -1
+		return a.prazo.localeCompare(b.prazo)
+	}
+	return a.titulo.localeCompare(b.titulo, 'pt-BR')
 }
 
 function compararAtividades(a: Atividade, b: Atividade): number {
