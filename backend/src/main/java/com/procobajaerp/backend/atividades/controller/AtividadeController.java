@@ -28,6 +28,7 @@ import com.procobajaerp.backend.atividades.dto.CriarAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.EditarAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.HistoricoAtividadeResposta;
 import com.procobajaerp.backend.atividades.dto.OpcoesAtividadesResposta;
+import com.procobajaerp.backend.atividades.dto.QuadroAtividadesResposta;
 import com.procobajaerp.backend.atividades.dto.ReabrirAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.service.AtividadeService;
 import com.procobajaerp.backend.seguranca.UsuarioAutenticado;
@@ -73,8 +74,23 @@ public class AtividadeController {
             @RequestParam(required = false) Boolean apenasMinhas,
             @RequestParam(required = false) EstadoAtividade status,
             @RequestParam(required = false) PrioridadeAtividade prioridade,
-            @RequestParam(required = false) String busca) {
+            @RequestParam(required = false) String busca,
+            @RequestParam(required = false) TipoAlertaAtividade alerta) {
         return atividades.listarBacklog(eu.getId(), subsistemaId, responsavelId, apenasMinhas, status, prioridade,
+                busca, alerta);
+    }
+
+    @GetMapping("/quadro")
+    public QuadroAtividadesResposta quadro(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @RequestParam(required = false) Long sprintId,
+            @RequestParam(required = false) Long subsistemaId,
+            @RequestParam(required = false) Long responsavelId,
+            @RequestParam(required = false) Boolean apenasMinhas,
+            @RequestParam(required = false) PrioridadeAtividade prioridade,
+            @RequestParam(required = false) TipoAlertaAtividade alerta,
+            @RequestParam(required = false) String busca) {
+        return atividades.quadro(eu.getId(), sprintId, subsistemaId, responsavelId, apenasMinhas, prioridade, alerta,
                 busca);
     }
 

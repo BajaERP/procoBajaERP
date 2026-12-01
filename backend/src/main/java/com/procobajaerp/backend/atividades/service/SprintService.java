@@ -299,6 +299,14 @@ public class SprintService {
         }
     }
 
+    /** Resumo da Sprint exibida no Quadro; {@code passagensVisiveis} já vêm filtradas ao escopo do ator. */
+    @Transactional(readOnly = true)
+    public SprintResumoDetalhadoResposta resumoParaQuadro(Usuario ator, Sprint sprint,
+            List<AlocacaoSprint> passagensVisiveis) {
+        Sprint emAndamento = sprints.findFirstByIniciadaEmIsNotNullAndEncerradaEmIsNull().orElse(null);
+        return resumoDetalhado(ator, sprint, passagensVisiveis, emAndamento);
+    }
+
     private SprintResumoDetalhadoResposta resumoDetalhado(Usuario ator, Sprint sprint,
             List<AlocacaoSprint> passagensVisiveis, Sprint emAndamento) {
         return new SprintResumoDetalhadoResposta(

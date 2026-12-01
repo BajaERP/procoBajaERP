@@ -375,10 +375,10 @@ Encerra a Sprint `EM_ANDAMENTO` após confirmação, gravando o resultado de tod
 |---|---|
 | **`#58` (`[M02-01]`)** | Contrato completo, capacidades, erros e exemplos JSON abaixo |
 | **`#69` (`[M02-02]`)** | `GET /api/atividades/opcoes`, `GET /api/atividades`, `GET /api/atividades/backlog`, `GET /api/atividades/{id}`, `GET /api/atividades/{id}/historico` (`planejamento`), `POST /api/atividades`, `PUT /api/atividades/{id}`, `POST /api/atividades/{id}/arquivamento` |
-| **`#95` (`[M02-03]`)** | `PUT /api/atividades/{id}/status`, `POST /api/atividades/{id}/reabertura`, `GET /api/atividades/quadro` (estado atual e transições) e `GET /api/atividades/{id}/historico` (`andamento`) |
+| **`#95` (`[M02-03]`)** | `PUT /api/atividades/{id}/status`, `POST /api/atividades/{id}/reabertura` e `GET /api/atividades/{id}/historico` (`andamento`) |
 | **`#96` (`[M02-04]`)** | `GET /api/sprints`, `GET /api/sprints/{id}`, `POST /api/sprints`, `PUT /api/sprints/{id}`, `POST /api/sprints/{id}/inicio`, `POST /api/sprints/{id}/alocacoes` e remoção imediata do Backlog |
 | **`#140` (`[M02-05]`)** | `POST /api/sprints/{id}/alocacoes/{atividadeId}/retirada`, `POST /api/sprints/{id}/encerramento`, `GET /api/sprints/{id}/resultado` e cadeia completa em `GET /api/atividades/{id}/historico` (`alocacoes`) |
-| **`#157` (`[M02-06]`)** | Objeto `alertas` em Sprints e Atividades, filtro `alerta` nas consultas e contadores no `resumo` com regras no fuso `America/Sao_Paulo` |
+| **`#157` (`[M02-06]`)** | Objeto `alertas` em Sprints e Atividades, filtro `alerta` nas consultas, `GET /api/atividades/quadro` (colunas pelo estado atual, transições e `resumo` com os contadores) e regras no fuso `America/Sao_Paulo` |
 | **`#70`, `#97`, `#98`, `#141`, `#158`, `#169`** | Mesmos contratos consumidos pelos adaptadores mock e real do frontend |
 | **`#175` (`[M08-09]`)** | `GET /api/atividades/quadro`, `GET /api/sprints` e `GET /api/atividades?apenasMinhas=true` com `alertas` e `capacidades` para o cartão do Dashboard |
 
