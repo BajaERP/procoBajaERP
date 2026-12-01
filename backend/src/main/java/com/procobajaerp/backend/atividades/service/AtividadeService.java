@@ -337,11 +337,12 @@ public class AtividadeService {
     public AtividadeDetalheResposta alterarStatus(Long atorId, Long id, AlterarStatusAtividadeRequisicao dados) {
         Usuario ator = equipe.buscarUsuarioCompleto(atorId);
         Atividade atividade = travarVisivel(ator, id);
+        // Permissão antes do arquivamento, como em editar e arquivar: quem não tem escopo recebe 403, não 409.
+        if (!PoliticaAtividades.temEscopoDeAndamento(ator, atividade)) {
+            throw new AcessoNegadoException("Seu Perfil não permite alterar o andamento desta Atividade.");
+        }
         if (atividade.isArquivada()) {
             throw new ConflitoException("Esta Atividade está arquivada e não pode ter o andamento alterado.");
-        }
-        if (!PoliticaAtividades.podeAlterarAndamento(ator, atividade)) {
-            throw new AcessoNegadoException("Seu Perfil não permite alterar o andamento desta Atividade.");
         }
         EstadoAtividade novo = dados.status();
         if (!novo.ehEstadoDeTrabalho()) {
@@ -367,11 +368,11 @@ public class AtividadeService {
     public AtividadeDetalheResposta reabrir(Long atorId, Long id, ReabrirAtividadeRequisicao dados) {
         Usuario ator = equipe.buscarUsuarioCompleto(atorId);
         Atividade atividade = travarVisivel(ator, id);
+        if (!PoliticaAtividades.temEscopoDeReabertura(ator, atividade)) {
+            throw new AcessoNegadoException("Seu Perfil não permite reabrir esta Atividade.");
+        }
         if (atividade.isArquivada()) {
             throw new ConflitoException("Esta Atividade está arquivada e não pode ser reaberta.");
-        }
-        if (!PoliticaAtividades.podeReabrir(ator, atividade)) {
-            throw new AcessoNegadoException("Seu Perfil não permite reabrir esta Atividade.");
         }
         if (atividade.getStatus() != EstadoAtividade.CONCLUIDA) {
             throw new ConflitoException("Só é possível reabrir uma Atividade concluída.",
