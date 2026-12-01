@@ -1,6 +1,6 @@
-import { createApiClient } from './apiClient'
+import { createApiClient } from './apiClient.ts'
 import type { ApiUsuarioAtual } from './apiMappers'
-import { PasswordChangeError } from './passwordChange'
+import { PasswordChangeError } from './passwordChange.ts'
 
 export const AUTH_SESSION_EXPIRED = 'proco.auth.session-expired'
 export const AUTH_USER_CHANGED = 'proco.auth.user-changed'

@@ -1,6 +1,7 @@
 import { createHashRouter, Navigate } from 'react-router-dom'
 import { Shell } from './Shell'
 import { ProtectedRoute } from './ProtectedRoute'
+import { DEMO_MODE } from '../services/demoMode'
 
 import WelcomePage from '../pages/WelcomePage'
 import LoginPage from '../pages/LoginPage'
@@ -8,6 +9,7 @@ import DashboardPage from '../pages/DashboardPage'
 import EquipePage from '../pages/EquipePage'
 import GestaoPage from '../pages/GestaoPage'
 import AtividadesPage from '../pages/AtividadesPage'
+import BacklogPage from '../pages/atividades/BacklogPage'
 import FinanceiroPage from '../pages/FinanceiroPage'
 import CompeticoesPage from '../pages/CompeticoesPage'
 import DocumentacaoPage from '../pages/DocumentacaoPage'
@@ -42,7 +44,38 @@ export const router = createHashRouter([
 				path: 'governanca',
 				element: <PlaceholderPage title="Governança" />,
 			},
-			{ path: 'atividades', Component: AtividadesPage },
+			...(DEMO_MODE
+				? [
+						{
+							path: 'atividades',
+							Component: AtividadesPage,
+							children: [
+								{
+									index: true,
+									element: <Navigate to="backlog" replace />,
+								},
+								{
+									path: 'quadro',
+									element: (
+										<PlaceholderPage title="Quadro de atividades" />
+									),
+								},
+								{ path: 'backlog', Component: BacklogPage },
+								{
+									path: 'sprints',
+									element: (
+										<PlaceholderPage title="Sprints" />
+									),
+								},
+							],
+						},
+					]
+				: [
+						{
+							path: 'atividades/*',
+							element: <Navigate to="/app/dashboard" replace />,
+						},
+					]),
 			{ path: 'financeiro', Component: FinanceiroPage },
 			{ path: 'competicoes', Component: CompeticoesPage },
 			{ path: 'documentacao', Component: DocumentacaoPage },
@@ -57,9 +90,6 @@ export const router = createHashRouter([
 				element: <Navigate to="/app/equipe/permissoes" replace />,
 			},
 			...[
-				['atividades/quadro', 'Quadro de atividades'],
-				['atividades/backlog', 'Backlog'],
-				['atividades/sprints', 'Sprints'],
 				['financeiro/solicitacoes', 'Solicitações de compra'],
 				['financeiro/compras', 'Compras e aprovações'],
 				['financeiro/movimentacoes', 'Movimentações'],

@@ -88,6 +88,10 @@ const ROUTE_LABELS: Record<string, string> = Object.fromEntries(
 )
 ROUTE_LABELS.gestao = 'Gestão'
 
+const visibleNav = DEMO_MODE
+	? NAV
+	: NAV.filter((item) => item.id !== 'atividades')
+
 export function Shell() {
 	const { demoNotice } = useAuth()
 	const navigate = useNavigate()
@@ -114,7 +118,15 @@ export function Shell() {
 						auditoria: 'Histórico de auditoria',
 					} as Record<string, string>
 				)[subsegment]
-			: undefined
+			: segment === 'atividades'
+				? (
+						{
+							quadro: 'Quadro',
+							backlog: 'Backlog',
+							sprints: 'Sprints',
+						} as Record<string, string>
+					)[subsegment]
+				: undefined
 
 	const closeMobileNav = useCallback(() => {
 		setMobileNavOpen(false)
@@ -169,7 +181,7 @@ export function Shell() {
 			<Notifications />
 			<Sidebar
 				appName="ProcoBaja ERP"
-				nav={NAV}
+				nav={visibleNav}
 				activeId={segment}
 				onNavChange={handleNavChange}
 				mobileOpen={mobileNavOpen}

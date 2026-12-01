@@ -7,6 +7,7 @@ import {
 	type ReactNode,
 } from 'react'
 import { DEMO_DATA_CHANGED, equipeService } from '../services/equipe'
+import { backlogService } from '../services/atividades/backlog'
 import {
 	chooseDemoIdentity,
 	identitiesForPerspective,
@@ -405,8 +406,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 	async function restoreDemo() {
 		if (!DEMO_MODE || !user) return
 		await equipeService.restaurarDadosDemo?.()
+		await backlogService.restaurarDadosDemo?.()
 		const identities = (await equipeService.listarIdentidades?.()) ?? []
 		const identity = await equipeService.identidadePadrao?.()
+		// Invalida recargas disparadas pela restauração antes de aplicar o
+		// Gestor padrão, para que a troca de identidade não seja sobrescrita.
+		identityRefresh.current += 1
 		setDemoIdentities(identities)
 		setUser(identity ? asAuthUser(identity) : null)
 		setPerspective('gestor')

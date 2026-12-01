@@ -102,12 +102,21 @@ export function TopBar({
 						className="text-xs text-mute flex items-center gap-1.5 truncate"
 					>
 						{breadcrumbs.map((crumb, i) => (
-							<span key={i} className="flex items-center gap-1.5">
-								{i > 0 && <span>/</span>}
+							<span
+								key={i}
+								className={
+									i === breadcrumbs.length - 1
+										? 'flex min-w-0 items-center gap-1.5'
+										: 'hidden min-w-0 items-center gap-1.5 sm:flex'
+								}
+							>
+								{i > 0 && (
+									<span className="hidden sm:inline">/</span>
+								)}
 								{crumb.href ? (
 									<a
 										href={crumb.href}
-										className="hover:text-body transition-colors"
+										className="truncate hover:text-body transition-colors"
 									>
 										{crumb.label}
 									</a>
@@ -115,8 +124,8 @@ export function TopBar({
 									<span
 										className={
 											i === breadcrumbs.length - 1
-												? 'font-medium text-ink'
-												: undefined
+												? 'font-medium text-ink truncate'
+												: 'truncate'
 										}
 										aria-current={
 											i === breadcrumbs.length - 1
