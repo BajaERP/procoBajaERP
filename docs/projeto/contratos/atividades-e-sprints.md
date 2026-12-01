@@ -36,7 +36,7 @@ Contrato compartilhado entre backend e frontend para o Módulo 02 (**Atividades 
 | `EstimativaFibonacci` | `1`, `2`, `3`, `5`, `8`, `13`, `21` (ou `null` no Backlog) | Qualquer outro número inteiro retorna `422 Unprocessable Content`. |
 | `SituacaoSprint` | `PLANEJADA`, `EM_ANDAMENTO`, `ENCERRADA` | Derivada de `iniciada_em` e `encerrada_em`. |
 | `OrigemAlocacao` | `INICIAL`, `TRANSFERENCIA` | `INICIAL` na alocação manual; `TRANSFERENCIA` ao mover no encerramento ou na retirada com destino `SPRINT`. |
-| `DesfechoAlocacao` | `ALOCADA`, `CONCLUIDA`, `NAO_CONCLUIDA`, `RETIRADA` | Resultado da passagem na Sprint: `ALOCADA` enquanto `saida_em == null`; `RETIRADA` quando `retirada_antes_encerramento == true`; `CONCLUIDA` ou `NAO_CONCLUIDA` conforme `estado_no_encerramento` após fechamento. |
+| `DesfechoAlocacao` | `ALOCADA`, `CONCLUIDA`, `NAO_CONCLUIDA`, `RETIRADA` | Resultado da passagem na Sprint: `ALOCADA` enquanto `saida_em == null`; `RETIRADA` quando `retirada_antes_encerramento == true`; `CONCLUIDA` ou `NAO_CONCLUIDA` após fechamento. Enquanto isso, `estadoNoEncerramento` registra o estado de trabalho gravado na saída (`CONCLUIDA`, `NAO_INICIADA`, `EM_ANDAMENTO` ou `PAUSADA`; `null` quando `ALOCADA` ou `RETIRADA`). |
 | `TipoDestinoAlocacao` | `BACKLOG`, `SPRINT` | Usado em retirada antecipada e no encerramento de Sprint. |
 | `RequisitoAlocacaoPendente` | `PRAZO`, `ESTIMATIVA`, `RESPONSAVEL_ATIVO` | Lista os requisitos ausentes que impedem alocar a Atividade em uma Sprint. |
 | `TipoAlertaAtividade` | `POUCO_PROGRESSO`, `ATRASADA`, `TRANSFERIDA`, `SEM_RESPONSAVEL_ATIVO` | Filtro opcional em `GET /api/atividades` e `GET /api/atividades/quadro`. |
@@ -56,7 +56,7 @@ O servidor filtra os dados, rejeita operações não autorizadas e devolve objet
 | **Criar Atividade** | Qualquer Subsistema ou compartilhada | Qualquer Subsistema ou compartilhada | Exclusiva do próprio Subsistema (ativo) | Não | Não |
 | **Editar planejamento** (título, descrição, prioridade, prazo, estimativa, Subsistemas, Responsáveis) | Qualquer Atividade não arquivada | Qualquer Atividade não arquivada | Apenas Atividade não arquivada **exclusiva do próprio Subsistema** | Não | Não |
 | **Arquivar Atividade** | Qualquer Atividade (inclusive alocada; fecha alocação aberta na mesma transação) | Qualquer Atividade (inclusive alocada; fecha alocação aberta na mesma transação) | Apenas Atividade **exclusiva do próprio Subsistema** que esteja no **Backlog** | Não | Não |
-| **Atualizar andamento** (`NAO_INICIADA` → `EM_ANDAMENTO` ↔ `PAUSADA` → `CONCLUIDA`) | Qualquer Atividade não arquivada | Qualquer Atividade não arquivada | Atividade não arquivada em que o próprio Subsistema participa **ou** em que é Responsável | Apenas Atividade não arquivada em que é **Responsável** | Não |
+| **Atualizar andamento** (`NAO_INICIADA` → `EM_ANDAMENTO` ↔ `PAUSADA` → `CONCLUIDA`) | Qualquer Atividade não arquivada | Qualquer Atividade não arquivada | Atividade não arquivada em que o próprio Subsistema participa | Apenas Atividade não arquivada em que é **Responsável** | Não |
 | **Reabrir Atividade `CONCLUIDA`** (exige motivo; volta para `EM_ANDAMENTO`) | Qualquer Atividade não arquivada | Qualquer Atividade não arquivada | Apenas Atividade não arquivada **exclusiva do próprio Subsistema** | Não | Não |
 | **Planejar, editar, iniciar, alocar, retirar e encerrar Sprints** | Sim | Sim | Não | Não | Não |
 
@@ -124,7 +124,7 @@ Todas as respostas de erro seguem o padrão do `TratadorDeErros` e das exceçõe
 | `403 Forbidden` | Perfil/contexto sem permissão sobre a operação ou registro visível, ou usuário com `trocaDeSenhaPendente == true`. | — |
 | `404 Not Found` | Sprint, Atividade, Subsistema ou Usuário inexistente, ou registro fora do escopo de leitura do usuário. | — |
 | `409 Conflict` | Conflito de estado ou concorrência: segunda Sprint `EM_ANDAMENTO` (`ux_sprint_em_andamento`), Atividade já alocada (`ux_atividades_sprints_uma_aberta`), comando sobre Atividade arquivada, transição incompatível com o estado atual, retirada de Atividade já `CONCLUIDA`, encerramento de Sprint que não está `EM_ANDAMENTO` ou conflito concorrente no fechamento. | Opcionalmente `sprintEmAndamentoId`, `alocacaoAtualId` ou `codigo` |
-| `422 Unprocessable Content` | Violação de regra de negócio ou pré-requisito: `estimativaFibonacci` fora de `{1,2,3,5,8,13,21}`, tentativa de definir `NAO_CONCLUIDA` como estado de trabalho, retirada de campo obrigatório em Atividade alocada, falta de requisitos de alocação, `fim < inicio`, `confirmacao != true`, ou destinos inválidos/incompletos no encerramento. | `erros` e, conforme o caso, `requisitosFaltantes: RequisitoAlocacaoPendente[]` ou `pendenciasInvalidas: [{ atividadeId, motivo }]` |
+| `422 Unprocessable Content` | Violação de regra de negócio ou pré-requisito: `estimativaFibonacci` fora de `{1,2,3,5,8,13,21}`, tentativa de definir `NAO_CONCLUIDA` como estado de trabalho, retirada de campo obrigatório em Atividade alocada, falta de requisitos de alocação (inicial ou por transferência para `SPRINT`), `fim < inicio`, `confirmacao != true`, ou destinos inválidos/incompletos no encerramento. | `erros` e, conforme o caso, `requisitosFaltantes: RequisitoAlocacaoPendente[]` ou `pendenciasInvalidas: [{ atividadeId, motivo, requisitosFaltantes?: RequisitoAlocacaoPendente[] }]` |
 
 ---
 
@@ -176,7 +176,7 @@ Retorna o Quadro Kanban autorizado para uma Sprint (por padrão, a Sprint `EM_AN
 
 - **Query params opcionais:** `sprintId`, `subsistemaId`, `responsavelId`, `apenasMinhas`, `prioridade`, `alerta`, `busca`.
 - **Comportamento quando `sprintId` é omitido:** seleciona a Sprint `EM_ANDAMENTO`. Se não houver nenhuma Sprint em andamento, `sprint` retorna `null`, `colunas` retorna listas vazias e `sprintsSelecionaveis` traz as Sprints `PLANEJADA` e `ENCERRADA` disponíveis para seleção.
-- **Comportamento quando `sprintId` aponta para uma Sprint `ENCERRADA`:** `sprint` traz a Sprint encerrada; `passagens` / cartões exibem o estado de trabalho atual acompanhado do `desfechoNaSprint` (`CONCLUIDA`, `NAO_CONCLUIDA` ou `RETIRADA`) para distinguir estado atual de resultado histórico.
+- **Comportamento quando `sprintId` aponta para uma Sprint `ENCERRADA`:** `sprint` traz a Sprint encerrada; `colunas` exibe **um cartão por Atividade** (usando a passagem mais recente na Sprint) com o estado de trabalho atual acompanhado do `desfechoNaSprint` (`CONCLUIDA`, `NAO_CONCLUIDA` ou `RETIRADA`) para distinguir estado atual de resultado histórico. Já os contadores históricos de `resumo` (`concluidasNoEncerramento`, `naoConcluidasNoEncerramento`, `retiradas`) contabilizam **todas as passagens** da Sprint correspondentes às Atividades visíveis e aos filtros aplicados (diferente de `total`, estados de trabalho e alertas, que contam os cartões exibidos).
 - **Resposta `200 OK`:**
   - `sprint: SprintResumoDetalhado | null` (inclui `datas`, `alertas` da Sprint e `capacidades`)
   - `sprintsSelecionaveis: SprintResumo[]`
@@ -197,7 +197,7 @@ Retorna os três históricos preservados da Atividade: mudanças de estado, muda
   - `atividadeId: number`
   - `andamento: HistoricoAndamentoItem[]` (`id`, `statusAnterior`, `statusNovo`, `alteradoPor`, `alteradoEm`, `observacao`) — ordem cronológica decrescente.
   - `planejamento: HistoricoPlanejamentoItem[]` (`id`, `alteradoPor`, `alteradoEm`, `dadosAnteriores`, `dadosNovos`) — ordem cronológica decrescente.
-  - `alocacoes: HistoricoAlocacaoItem[]` (`id`, `sprint`, `origem`, `transferidaDaAlocacaoId`, `entradaEm`, `saidaEm`, `desfecho`, `estadoNoEncerramento`, `retiradaAntesEncerramento`, `transferidaPor`, `encerradaPor`, `motivoTransferencia`) — ordem cronológica crescente da cadeia de passagens.
+  - `alocacoes: HistoricoAlocacaoItem[]` (`id`, `sprint`, `origem`, `transferidaDaAlocacaoId`, `entradaEm`, `saidaEm`, `desfecho`, `estadoNoEncerramento`, `retiradaAntesEncerramento`, `transferidaPor`, `motivoEntrada`, `encerradaPor`, `motivoRetirada`, `motivoTransferencia`, `destino`) — ordem cronológica crescente da cadeia de passagens, distinguindo os dados de entrada (`origem`, `transferidaDaAlocacaoId`, `entradaEm`, `transferidaPor`, `motivoEntrada`) dos dados de saída/retirada (`saidaEm`, `desfecho`, `estadoNoEncerramento`, `retiradaAntesEncerramento`, `encerradaPor`, `motivoRetirada`, `destino`). `motivoTransferencia` permanece exposto por compatibilidade (`motivoRetirada ?? motivoEntrada`).
 - **Erros:** `404` se a Atividade não existir ou estiver fora do escopo de leitura.
 
 #### `POST /api/atividades`
@@ -238,7 +238,7 @@ Arquiva uma Atividade, retirando-a das visões ativas e preservando todos os his
 #### `PUT /api/atividades/{id}/status`
 Atualiza o estado de trabalho atual da Atividade e grava em `historico_status_atividades`.
 
-- **Autorização:** `CAPITAO_ADMIN`, `GESTOR`, `LIDER` (se o próprio Subsistema participa da Atividade **ou** se for Responsável) e `MEMBRO` (se for Responsável).
+- **Autorização:** `CAPITAO_ADMIN`, `GESTOR`, `LIDER` (se o próprio Subsistema participa da Atividade) e `MEMBRO` (se for Responsável).
 - **Corpo:** `{ "status": EstadoAtividade, "observacao"?: string | null }`
 - **Transições permitidas:**
   - `NAO_INICIADA` → `EM_ANDAMENTO` (iniciar)
@@ -340,9 +340,9 @@ Retira uma Atividade com Alocação aberta na Sprint informada, registrando auto
 - **Regras:**
   - Sprint deve estar `PLANEJADA` ou `EM_ANDAMENTO` e a Atividade deve ter Alocação aberta nela (caso contrário, `404`/`409`).
   - Se `status == CONCLUIDA`, não é pendência retirável (`409 Conflict`).
-  - Se `destino.tipo == "SPRINT"`: `sprintId` é obrigatório, deve apontar para uma Sprint diferente da atual e na situação `PLANEJADA` (caso contrário, `422`).
+  - Se `destino.tipo == "SPRINT"`: `sprintId` é obrigatório, deve apontar para uma Sprint diferente da atual e na situação `PLANEJADA`, e a Atividade deve atender aos três requisitos da alocação inicial (`prazo != null`, `estimativaFibonacci` válida e ao menos um Responsável ativo) **antes** de fechar a passagem de origem (caso contrário, `422` com `requisitosFaltantes` e `erros`). Se `destino.tipo == "BACKLOG"`, requisitos ausentes são aceitos.
   - **Persistência em transação única:**
-    - Fecha a Alocação atual com `saida_em = now()`, `retirada_antes_encerramento = true`, `encerrada_por_usuario_id = atorId`, `estado_no_encerramento = null`, `motivo_transferencia = motivo` (e `transferida_por_usuario_id = atorId` quando `destino.tipo == "SPRINT"`).
+    - Fecha a Alocação atual com `saida_em = now()`, `retirada_antes_encerramento = true`, `encerrada_por_usuario_id = atorId`, `estado_no_encerramento = null` e `motivo_transferencia = motivo` (preservando `transferida_por_usuario_id` da entrada da passagem encerrada, quando existir).
     - Se `destino.tipo == "SPRINT"`, abre na mesma transação uma nova linha em `atividades_sprints` com `origem = 'TRANSFERENCIA'`, `transferida_da_alocacao_id = alocacaoAnterior.id`, `transferida_por_usuario_id = atorId` e `motivo_transferencia = motivo`, preservando `status` e `prazo` da Atividade.
 - **Resposta `200 OK`:** `RetiradaAlocacaoResposta`
 
@@ -358,10 +358,10 @@ Encerra a Sprint `EM_ANDAMENTO` após confirmação, gravando o resultado de tod
   2. Identifica todas as Alocações abertas (`saida_em == null`) da Sprint no momento do fechamento:
      - Se `atividade.status == CONCLUIDA`: fecha a Alocação com `estado_no_encerramento = 'CONCLUIDA'`, `retirada_antes_encerramento = false`, `saida_em = agora`, `encerrada_por_usuario_id = atorId`.
      - Se `atividade.status != CONCLUIDA` (`NAO_INICIADA`, `EM_ANDAMENTO` ou `PAUSADA`): é **pendência obrigatória**.
-  3. Toda pendência da Sprint precisa aparecer exatamente uma vez em `destinosPendencias`; IDs extras que não sejam pendências abertas da Sprint são rejeitados; cada `destino.tipo == "SPRINT"` precisa apontar para uma Sprint existente e **na situação `PLANEJADA`** (futura).
-  4. Se qualquer pendência estiver sem destino, duplicada, ou com destino inválido, **nada é gravado** e a API responde `422 Unprocessable Content` com `pendenciasInvalidas`.
+  3. Toda pendência da Sprint precisa aparecer exatamente uma vez em `destinosPendencias`; IDs extras que não sejam pendências abertas da Sprint são rejeitados; cada `destino.tipo == "SPRINT"` precisa apontar para uma Sprint existente e **na situação `PLANEJADA`** (futura), e a Atividade precisa atender aos três requisitos da alocação inicial considerando o **prazo efetivo** (`novoPrazo` explícito se informado, senão `atividade.prazo`), `estimativaFibonacci` válida e ao menos um Responsável ativo. Pendências com `destino.tipo == "BACKLOG"` aceitam requisitos ausentes.
+  4. Se qualquer pendência estiver sem destino, duplicada, com destino inválido ou sem requisitos mínimos para transferência para `SPRINT`, **nada é gravado** e a API responde `422 Unprocessable Content` com `pendenciasInvalidas: [{ atividadeId, motivo, requisitosFaltantes?: RequisitoAlocacaoPendente[] }]` e `erros`.
   5. Para cada pendência válida, na mesma transação:
-     - Fecha a passagem na Sprint encerrada com `estado_no_encerramento = 'NAO_CONCLUIDA'`, `retirada_antes_encerramento = false`, `saida_em = agora`, `encerrada_por_usuario_id = atorId`.
+     - Fecha a passagem na Sprint encerrada gravando em `estado_no_encerramento` o **estado de trabalho atual da Atividade** (`NAO_INICIADA`, `EM_ANDAMENTO` ou `PAUSADA`), com `retirada_antes_encerramento = false`, `saida_em = agora` e `encerrada_por_usuario_id = atorId` (nas consultas, `desfecho` expõe `"NAO_CONCLUIDA"` enquanto `estadoNoEncerramento` preserva o estado registrado no fechamento).
      - Se `destino.tipo == "SPRINT"`: abre nova linha em `atividades_sprints` na Sprint futura com `origem = 'TRANSFERENCIA'`, `transferida_da_alocacao_id = alocacaoEncerrada.id`, `transferida_por_usuario_id = atorId`, mantendo o `status` atual de trabalho da Atividade.
      - Se `novoPrazo` foi informado explicitamente e difere do `prazo` atual, atualiza `atividades.prazo` e grava a mudança em `historico_planejamento_atividades`; caso contrário, preserva o `prazo` original (mesmo que vencido).
   6. Marca `sprints.encerrada_em = agora` e `sprints.encerrada_por_usuario_id = atorId`.
@@ -375,10 +375,10 @@ Encerra a Sprint `EM_ANDAMENTO` após confirmação, gravando o resultado de tod
 |---|---|
 | **`#58` (`[M02-01]`)** | Contrato completo, capacidades, erros e exemplos JSON abaixo |
 | **`#69` (`[M02-02]`)** | `GET /api/atividades/opcoes`, `GET /api/atividades`, `GET /api/atividades/backlog`, `GET /api/atividades/{id}`, `GET /api/atividades/{id}/historico` (`planejamento`), `POST /api/atividades`, `PUT /api/atividades/{id}`, `POST /api/atividades/{id}/arquivamento` |
-| **`#95` (`[M02-03]`)** | `PUT /api/atividades/{id}/status`, `POST /api/atividades/{id}/reabertura`, `GET /api/atividades/quadro` (estado atual e transições) e `GET /api/atividades/{id}/historico` (`andamento`) |
+| **`#95` (`[M02-03]`)** | `PUT /api/atividades/{id}/status`, `POST /api/atividades/{id}/reabertura` e `GET /api/atividades/{id}/historico` (`andamento`) |
 | **`#96` (`[M02-04]`)** | `GET /api/sprints`, `GET /api/sprints/{id}`, `POST /api/sprints`, `PUT /api/sprints/{id}`, `POST /api/sprints/{id}/inicio`, `POST /api/sprints/{id}/alocacoes` e remoção imediata do Backlog |
 | **`#140` (`[M02-05]`)** | `POST /api/sprints/{id}/alocacoes/{atividadeId}/retirada`, `POST /api/sprints/{id}/encerramento`, `GET /api/sprints/{id}/resultado` e cadeia completa em `GET /api/atividades/{id}/historico` (`alocacoes`) |
-| **`#157` (`[M02-06]`)** | Objeto `alertas` em Sprints e Atividades, filtro `alerta` nas consultas e contadores no `resumo` com regras no fuso `America/Sao_Paulo` |
+| **`#157` (`[M02-06]`)** | Objeto `alertas` em Sprints e Atividades, filtro `alerta` nas consultas, `GET /api/atividades/quadro` (colunas pelo estado atual, transições e `resumo` com cartões e passagens históricas) e regras no fuso `America/Sao_Paulo` |
 | **`#70`, `#97`, `#98`, `#141`, `#158`, `#169`** | Mesmos contratos consumidos pelos adaptadores mock e real do frontend |
 | **`#175` (`[M08-09]`)** | `GET /api/atividades/quadro`, `GET /api/sprints` e `GET /api/atividades?apenasMinhas=true` com `alertas` e `capacidades` para o cartão do Dashboard |
 
@@ -786,6 +786,8 @@ Resposta de `GET /api/atividades/quadro` (visto por Capitão):
       "atividadeId": 105,
       "titulo": "Validar rigidez torcional no modelo CAE",
       "origem": "INICIAL",
+      "transferidaPor": null,
+      "motivoEntrada": null,
       "desfecho": "CONCLUIDA",
       "estadoNoEncerramento": "CONCLUIDA",
       "estadoAtual": "EM_ANDAMENTO",
@@ -802,6 +804,8 @@ Resposta de `GET /api/atividades/quadro` (visto por Capitão):
       "atividadeId": 102,
       "titulo": "Revisar gabarito de solda do chassi",
       "origem": "TRANSFERENCIA",
+      "transferidaPor": { "id": 1, "nome": "Diego Corte" },
+      "motivoEntrada": null,
       "desfecho": "NAO_CONCLUIDA",
       "estadoNoEncerramento": "PAUSADA",
       "estadoAtual": "PAUSADA",
@@ -819,6 +823,8 @@ Resposta de `GET /api/atividades/quadro` (visto por Capitão):
       "atividadeId": 103,
       "titulo": "Calibrar sensor de rotação do eixo",
       "origem": "TRANSFERENCIA",
+      "transferidaPor": { "id": 1, "nome": "Diego Corte" },
+      "motivoEntrada": null,
       "desfecho": "NAO_CONCLUIDA",
       "estadoNoEncerramento": "EM_ANDAMENTO",
       "estadoAtual": "EM_ANDAMENTO",
@@ -844,6 +850,8 @@ Resposta de `GET /api/atividades/quadro` (visto por Capitão):
       "atividadeId": 104,
       "titulo": "Montar cubo traseiro direito",
       "origem": "INICIAL",
+      "transferidaPor": null,
+      "motivoEntrada": null,
       "desfecho": "RETIRADA",
       "estadoNoEncerramento": null,
       "estadoAtual": "PAUSADA",
@@ -867,7 +875,7 @@ Resposta de `GET /api/atividades/quadro` (visto por Capitão):
 
 ### 8.5 Respostas para encerramento inválido e conflito concorrente
 
-Resposta `422 Unprocessable Content` quando uma pendência ficou sem destino e outra aponta para uma Sprint já encerrada (nenhuma movimentação parcial é persistida; a Sprint `11` e suas Alocações permanecem intactas):
+Resposta `422 Unprocessable Content` quando uma pendência ficou sem destino, outra aponta para uma Sprint já encerrada e outra tenta transferir para `SPRINT` sem atender aos requisitos mínimos (nenhuma movimentação parcial é persistida; a Sprint `11` e suas Alocações permanecem intactas):
 
 ```json
 {
@@ -883,11 +891,17 @@ Resposta `422 Unprocessable Content` quando uma pendência ficou sem destino e o
     {
       "atividadeId": 103,
       "motivo": "A Sprint de destino (#10) já está encerrada; escolha uma Sprint planejada."
+    },
+    {
+      "atividadeId": 106,
+      "motivo": "A Atividade não atende aos requisitos mínimos para transferência para Sprint (RESPONSAVEL_ATIVO).",
+      "requisitosFaltantes": ["RESPONSAVEL_ATIVO"]
     }
   ],
   "erros": {
     "destinosPendencias[102]": "Informe o destino da pendência.",
-    "destinosPendencias[103].sprintId": "A Sprint de destino deve estar na situação PLANEJADA."
+    "destinosPendencias[103].sprintId": "A Sprint de destino deve estar na situação PLANEJADA.",
+    "destinosPendencias[106]": "Atribua pelo menos um Responsável ativo ou envie a pendência para o Backlog."
   }
 }
 ```
@@ -970,8 +984,20 @@ Exemplo de resposta para a Atividade `#103`, mostrando ajuste explícito de praz
       "estadoNoEncerramento": "EM_ANDAMENTO",
       "retiradaAntesEncerramento": false,
       "transferidaPor": null,
+      "motivoEntrada": null,
       "encerradaPor": { "id": 1, "nome": "Diego Corte" },
-      "motivoTransferencia": null
+      "motivoRetirada": null,
+      "motivoTransferencia": null,
+      "destino": {
+        "tipo": "SPRINT",
+        "sprint": {
+          "id": 11,
+          "nome": "Sprint 2026.11-A",
+          "inicio": "2026-11-01",
+          "fim": "2026-11-15",
+          "situacao": "ENCERRADA"
+        }
+      }
     },
     {
       "id": 307,
@@ -990,8 +1016,20 @@ Exemplo de resposta para a Atividade `#103`, mostrando ajuste explícito de praz
       "estadoNoEncerramento": "EM_ANDAMENTO",
       "retiradaAntesEncerramento": false,
       "transferidaPor": { "id": 1, "nome": "Diego Corte" },
+      "motivoEntrada": null,
       "encerradaPor": { "id": 1, "nome": "Diego Corte" },
-      "motivoTransferencia": null
+      "motivoRetirada": null,
+      "motivoTransferencia": null,
+      "destino": {
+        "tipo": "SPRINT",
+        "sprint": {
+          "id": 12,
+          "nome": "Sprint 2026.11-B",
+          "inicio": "2026-11-16",
+          "fim": "2026-11-30",
+          "situacao": "PLANEJADA"
+        }
+      }
     },
     {
       "id": 325,
@@ -1010,8 +1048,11 @@ Exemplo de resposta para a Atividade `#103`, mostrando ajuste explícito de praz
       "estadoNoEncerramento": null,
       "retiradaAntesEncerramento": false,
       "transferidaPor": { "id": 1, "nome": "Diego Corte" },
+      "motivoEntrada": null,
       "encerradaPor": null,
-      "motivoTransferencia": null
+      "motivoRetirada": null,
+      "motivoTransferencia": null,
+      "destino": null
     }
   ]
 }

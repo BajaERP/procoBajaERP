@@ -77,8 +77,7 @@ public final class PoliticaAtividades {
     public static boolean temEscopoDeAndamento(Usuario ator, Atividade atividade) {
         return switch (ator.getPerfil()) {
             case CAPITAO_ADMIN, GESTOR -> true;
-            case LIDER -> (ator.getSubsistema() != null && atividade.envolveSubsistema(ator.getSubsistema().getId()))
-                    || atividade.temResponsavel(ator.getId());
+            case LIDER -> ator.getSubsistema() != null && atividade.envolveSubsistema(ator.getSubsistema().getId());
             case MEMBRO -> atividade.temResponsavel(ator.getId());
             case ORIENTADOR -> false;
         };

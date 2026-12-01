@@ -222,6 +222,26 @@ class AndamentoAtividadeControllerTest extends TesteDeIntegracao {
                 Long.class, compartilhada)).isEqualTo(1L);
     }
 
+    @Test
+    void liderResponsavelEmAtividadeDeOutroSubsistemaNaoPodeAlterarAndamento() throws Exception {
+        long liderEletronica = jdbc.queryForObject("SELECT id FROM usuarios WHERE ra = ?", Long.class, ra("lidereletronica"));
+        long id = criarAtividade("Revisar gabarito do chassi", List.of(chassi), List.of(liderEletronica));
+        long eventosAntes = eventos(id);
+
+        mvc.perform(get("/api/atividades/{id}", id).session(login("lidereletronica")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.capacidades.podeAlterarAndamento").value(false))
+                .andExpect(jsonPath("$.capacidades.transicoesDisponiveis").value(empty()))
+                .andExpect(jsonPath("$.capacidades.podeReabrir").value(false));
+
+        alterarStatus("lidereletronica", id, "EM_ANDAMENTO", null)
+                .andExpect(status().isForbidden());
+
+        assertThat(jdbc.queryForObject("SELECT status::text FROM atividades WHERE id = ?", String.class, id))
+                .isEqualTo("NAO_INICIADA");
+        assertThat(eventos(id)).isEqualTo(eventosAntes);
+    }
+
     private ResultActions alterarStatus(String apelido, long id, String status, String observacao) throws Exception {
         String corpo = observacao == null
                 ? "{\"status\":\"%s\"}".formatted(status)
