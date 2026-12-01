@@ -16,7 +16,7 @@ export function SprintsGrupos({
 	onAbrir,
 }: {
 	sprints: OpcaoSprint[]
-	indicacoes?: Indicacao[]
+	indicacoes?: readonly Indicacao[]
 	onAbrir: (sprint: OpcaoSprint) => void
 }) {
 	const ordenadas = ordenarSprints(sprints)

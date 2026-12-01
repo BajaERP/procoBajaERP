@@ -8,7 +8,6 @@ import {
 	indicacoesService,
 	registrarAtorIndicacoes,
 } from '../../../../services/atividades/indicacoes'
-import { formatarData } from '../../../../services/atividades/datas'
 import {
 	ROTULOS_TIPO_INDICACAO,
 	TIPOS_INDICACAO,
@@ -17,7 +16,8 @@ import {
 	type OpcoesIndicacoes,
 	type TipoIndicacao,
 } from '../../../../services/atividades/tipos'
-import { IndicacaoBadge } from './IndicacaoBadge'
+import { IndicacaoItem } from './IndicacoesDoAssunto'
+import { destinoDaIndicacao } from './utils'
 
 type EstadoPainel =
 	| { status: 'loading' }
@@ -41,12 +41,16 @@ const CONTROLE =
 const BOTAO_SECUNDARIO =
 	'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-hairline bg-canvas px-4 text-sm font-semibold text-ink hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red'
 
+const LINK_DESTINO =
+	'mt-2 inline-flex min-h-11 items-center gap-1.5 text-xs font-semibold text-link underline underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red'
+
 function mensagemErro(error: unknown): string {
 	return error instanceof Error
 		? error.message
 		: 'Não foi possível carregar as indicações.'
 }
 
+/** Agrupa na ordem do serviço (gravidade, prazo, título) sem misturar grupos. */
 function agruparPorGravidade(indicacoes: Indicacao[]): GrupoIndicacoes[] {
 	const grupos: GrupoIndicacoes[] = []
 	for (const indicacao of indicacoes) {
@@ -63,26 +67,22 @@ function agruparPorGravidade(indicacoes: Indicacao[]): GrupoIndicacoes[] {
 	return grupos
 }
 
-/**
- * A indicação é resolvida no contexto em que o assunto aparece: a Sprint em
- * Sprints, a Atividade no Quadro quando está alocada ou no Backlog quando não
- * tem alocação vigente.
- */
-function destinoDaIndicacao(
-	indicacao: Indicacao,
-): { to: string; rotulo: string } | null {
-	if (indicacao.contexto === 'sprint' || indicacao.tipo === 'data-final')
-		return { to: '/app/atividades/sprints', rotulo: 'Ver sprint' }
-	if (indicacao.atividadeId)
-		return {
-			to: indicacao.sprintId
-				? '/app/atividades/quadro'
-				: '/app/atividades/backlog',
-			rotulo: 'Ver atividade',
-		}
-	return null
+function AteAcao({ indicacao }: { indicacao: Indicacao }) {
+	const destino = destinoDaIndicacao(indicacao)
+	if (!destino) return undefined
+	return (
+		<Link to={destino.to} className={LINK_DESTINO}>
+			{destino.rotulo}
+			<ArrowUpRight size={14} aria-hidden="true" />
+		</Link>
+	)
 }
 
+/**
+ * Painel de indicações do módulo: contagem por tipo, filtro e a lista agrupada
+ * por gravidade. As indicações são derivadas pelo serviço, então a única ação
+ * aqui é consultar e ir até o assunto.
+ */
 export function IndicacoesPainel() {
 	const { user, dataRevision } = useAuth()
 	const [aberto, setAberto] = useState(false)
@@ -161,7 +161,24 @@ export function IndicacoesPainel() {
 							/>
 							Indicações
 						</h2>
-						{opcoes ? (
+						{estado.status === 'error' ? (
+							<p
+								role="alert"
+								className="mt-2 break-words text-xs text-state-error"
+							>
+								Falha ao carregar as indicações:{' '}
+								{estado.message}{' '}
+								<button
+									type="button"
+									onClick={() =>
+										setTentativa((valor) => valor + 1)
+									}
+									className="font-semibold underline underline-offset-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red"
+								>
+									Tentar novamente
+								</button>
+							</p>
+						) : opcoes ? (
 							<ul
 								aria-label="Contagem de indicações"
 								className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5"
@@ -180,12 +197,8 @@ export function IndicacoesPainel() {
 									</li>
 								))}
 							</ul>
-						) : estado.status === 'error' ? (
-							<p className="mt-2 text-xs text-mute">
-								Contagens indisponíveis
-							</p>
 						) : (
-							<p className="mt-2 text-xs text-mute">
+							<p role="status" className="mt-2 text-xs text-mute">
 								Carregando contagens...
 							</p>
 						)}
@@ -287,7 +300,9 @@ export function IndicacoesPainel() {
 							role="status"
 							className="mt-4 rounded-md border border-dashed border-hairline px-4 py-6 text-center text-sm text-mute"
 						>
-							Nenhuma indicação no momento
+							{tipo
+								? `Nenhuma indicação do tipo "${ROTULOS_TIPO_INDICACAO[tipo]}".`
+								: 'Nenhuma indicação no momento.'}
 						</p>
 					) : (
 						<div className="mt-4 min-w-0 space-y-4">
@@ -303,68 +318,24 @@ export function IndicacoesPainel() {
 											id={tituloId}
 											className="text-xs font-semibold uppercase tracking-wide text-mute"
 										>
-											{ROTULOS_GRAVIDADE[grupo.gravidade]}
+											{ROTULOS_GRAVIDADE[grupo.gravidade]}{' '}
+											({grupo.indicacoes.length})
 										</h3>
 										<ul className="mt-2 min-w-0 space-y-2">
 											{grupo.indicacoes.map(
-												(indicacao) => {
-													const destino =
-														destinoDaIndicacao(
-															indicacao,
-														)
-													return (
-														<li
-															key={indicacao.id}
-															className="min-w-0 rounded-md border border-hairline bg-canvas p-3"
-														>
-															<div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-																<IndicacaoBadge
-																	indicacao={
-																		indicacao
-																	}
-																/>
-																{indicacao.prazo && (
-																	<span className="text-xs text-mute">
-																		Prazo:{' '}
-																		{formatarData(
-																			indicacao.prazo,
-																		)}
-																	</span>
-																)}
-															</div>
-															{indicacao.titulo && (
-																<p className="mt-2 break-words text-sm font-semibold text-ink">
-																	{
-																		indicacao.titulo
-																	}
-																</p>
-															)}
-															<p className="mt-1 break-words text-sm text-body">
-																{
-																	indicacao.mensagem
+												(indicacao) => (
+													<IndicacaoItem
+														key={indicacao.id}
+														indicacao={indicacao}
+														acao={
+															<AteAcao
+																indicacao={
+																	indicacao
 																}
-															</p>
-															{destino && (
-																<Link
-																	to={
-																		destino.to
-																	}
-																	className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-xs font-semibold text-link underline underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red"
-																>
-																	{
-																		destino.rotulo
-																	}
-																	<ArrowUpRight
-																		size={
-																			14
-																		}
-																		aria-hidden="true"
-																	/>
-																</Link>
-															)}
-														</li>
-													)
-												},
+															/>
+														}
+													/>
+												),
 											)}
 										</ul>
 									</section>

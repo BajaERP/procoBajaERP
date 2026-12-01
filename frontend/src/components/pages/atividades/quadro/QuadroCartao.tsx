@@ -5,7 +5,8 @@ import type {
 	Indicacao,
 	OpcaoResumo,
 } from '../../../../services/atividades/tipos'
-import { IndicacaoBadge } from '../indicacoes/IndicacaoBadge'
+import { IndicacaoSinais } from '../indicacoes/IndicacaoSinais'
+import { indicacoesDaAtividade } from '../indicacoes/utils'
 import { nomesResponsaveis, nomesSubsistemas } from './utils'
 
 export function QuadroCartao({
@@ -16,15 +17,11 @@ export function QuadroCartao({
 }: {
 	atividade: AtividadeNoQuadro
 	subsistemas: OpcaoResumo[]
-	indicacoes?: Indicacao[]
+	indicacoes?: readonly Indicacao[]
 	onAbrir: (atividade: AtividadeNoQuadro) => void
 }) {
 	const sprintEncerrada = atividade.sprint?.situacao === 'encerrada'
-	const daAtividade = indicacoes.filter(
-		(indicacao) => indicacao.atividadeId === atividade.id,
-	)
-	const exibidas = daAtividade.slice(0, 2)
-	const restantes = daAtividade.length - exibidas.length
+	const daAtividade = indicacoesDaAtividade(indicacoes, atividade.id)
 
 	return (
 		<li>
@@ -36,24 +33,7 @@ export function QuadroCartao({
 				<span className="break-words text-sm font-semibold text-ink">
 					{atividade.titulo}
 				</span>
-				{daAtividade.length > 0 && (
-					<span className="flex flex-wrap items-center gap-1">
-						{exibidas.map((indicacao) => (
-							<IndicacaoBadge
-								key={indicacao.id}
-								indicacao={indicacao}
-							/>
-						))}
-						{restantes > 0 && (
-							<span
-								title={`${restantes} outras indicações`}
-								className="inline-flex rounded-full border border-hairline bg-surface-raised px-2 py-0.5 text-[11px] font-semibold text-body"
-							>
-								+{restantes}
-							</span>
-						)}
-					</span>
-				)}
+				<IndicacaoSinais indicacoes={daAtividade} />
 				{(atividade.subsistemaIds.length > 1 || sprintEncerrada) && (
 					<span className="flex flex-wrap items-center gap-1.5">
 						{atividade.subsistemaIds.length > 1 && (

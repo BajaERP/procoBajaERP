@@ -16,7 +16,7 @@ export function QuadroColunas({
 }: {
 	atividades: AtividadeNoQuadro[]
 	subsistemas: OpcaoResumo[]
-	indicacoes?: Indicacao[]
+	indicacoes?: readonly Indicacao[]
 	onAbrir: (atividade: AtividadeNoQuadro) => void
 }) {
 	return (
