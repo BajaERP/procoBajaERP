@@ -1,5 +1,6 @@
 package com.procobajaerp.backend.atividades.service;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -42,6 +43,7 @@ import com.procobajaerp.backend.equipe.domain.Usuario;
 import com.procobajaerp.backend.equipe.dto.Resumo;
 import com.procobajaerp.backend.equipe.service.CatalogoEquipeService;
 import com.procobajaerp.backend.shared.AcessoNegadoException;
+import com.procobajaerp.backend.shared.CalendarioConfig;
 import com.procobajaerp.backend.shared.ConflitoException;
 import com.procobajaerp.backend.shared.NaoEncontradoException;
 import com.procobajaerp.backend.shared.RegraDeNegocioException;
@@ -55,9 +57,11 @@ public class SprintService {
     private final AtividadeRepository atividades;
     private final AlocacaoSprintRepository alocacoes;
     private final CatalogoEquipeService equipe;
+    private final Clock relogio;
 
     public SprintService(SprintRepository sprints, AtividadeRepository atividades,
-            AlocacaoSprintRepository alocacoes, CatalogoEquipeService equipe) {
+            AlocacaoSprintRepository alocacoes, CatalogoEquipeService equipe, Clock relogio) {
+        this.relogio = relogio;
         this.sprints = sprints;
         this.atividades = atividades;
         this.alocacoes = alocacoes;
@@ -288,7 +292,7 @@ public class SprintService {
         }
     }
 
-    private static SprintResumoDetalhadoResposta resumoDetalhado(Usuario ator, Sprint sprint,
+    private SprintResumoDetalhadoResposta resumoDetalhado(Usuario ator, Sprint sprint,
             List<AlocacaoSprint> passagensVisiveis, Sprint emAndamento) {
         return new SprintResumoDetalhadoResposta(
                 sprint.getId(),
@@ -323,8 +327,8 @@ public class SprintService {
         return new ResumoPassagensSprint(passagens.size(), emAberto, concluidas, naoConcluidas, retiradas);
     }
 
-    private static AlertasSprintResumo alertas(Sprint sprint) {
-        return new AlertasSprintResumo(sprint.dataInicioAlertaPoucoProgresso(), false, false);
+    private AlertasSprintResumo alertas(Sprint sprint) {
+        return AlertasAtividades.daSprint(sprint, CalendarioConfig.hoje(relogio));
     }
 
     private static CapacidadesSprintResposta capacidades(Usuario ator, Sprint sprint, Sprint emAndamento) {

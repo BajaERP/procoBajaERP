@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.procobajaerp.backend.atividades.domain.EstadoAtividade;
 import com.procobajaerp.backend.atividades.domain.PrioridadeAtividade;
+import com.procobajaerp.backend.atividades.domain.TipoAlertaAtividade;
 import com.procobajaerp.backend.atividades.domain.VisaoAtividades;
 import com.procobajaerp.backend.atividades.dto.AlterarStatusAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.ArquivarAtividadeRequisicao;
@@ -58,9 +59,10 @@ public class AtividadeController {
             @RequestParam(required = false) PrioridadeAtividade prioridade,
             @RequestParam(required = false) String busca,
             @RequestParam(defaultValue = "false") boolean incluirArquivadas,
-            @RequestParam(defaultValue = "false") boolean apenasArquivadas) {
+            @RequestParam(defaultValue = "false") boolean apenasArquivadas,
+            @RequestParam(required = false) TipoAlertaAtividade alerta) {
         return atividades.listar(eu.getId(), visao, sprintId, subsistemaId, responsavelId, apenasMinhas,
-                status, prioridade, busca, incluirArquivadas, apenasArquivadas);
+                status, prioridade, busca, incluirArquivadas, apenasArquivadas, alerta);
     }
 
     @GetMapping("/backlog")

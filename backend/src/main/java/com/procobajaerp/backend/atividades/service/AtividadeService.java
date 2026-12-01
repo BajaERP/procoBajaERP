@@ -1,5 +1,6 @@
 package com.procobajaerp.backend.atividades.service;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -27,9 +28,9 @@ import com.procobajaerp.backend.atividades.domain.PoliticaAtividades;
 import com.procobajaerp.backend.atividades.domain.PrioridadeAtividade;
 import com.procobajaerp.backend.atividades.domain.RequisitoAlocacaoPendente;
 import com.procobajaerp.backend.atividades.domain.Sprint;
+import com.procobajaerp.backend.atividades.domain.TipoAlertaAtividade;
 import com.procobajaerp.backend.atividades.domain.TipoEntradaSprint;
 import com.procobajaerp.backend.atividades.domain.VisaoAtividades;
-import com.procobajaerp.backend.atividades.dto.AlertasAtividadeResumo;
 import com.procobajaerp.backend.atividades.dto.AlocacaoAtualResumo;
 import com.procobajaerp.backend.atividades.dto.AlterarStatusAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.ArquivarAtividadeRequisicao;
@@ -61,6 +62,7 @@ import com.procobajaerp.backend.equipe.domain.Visibilidade;
 import com.procobajaerp.backend.equipe.dto.Resumo;
 import com.procobajaerp.backend.equipe.service.CatalogoEquipeService;
 import com.procobajaerp.backend.shared.AcessoNegadoException;
+import com.procobajaerp.backend.shared.CalendarioConfig;
 import com.procobajaerp.backend.shared.ConflitoException;
 import com.procobajaerp.backend.shared.NaoEncontradoException;
 import com.procobajaerp.backend.shared.RegraDeNegocioException;
@@ -87,11 +89,12 @@ public class AtividadeService {
     private final HistoricoPlanejamentoAtividadeRepository historicoPlanejamento;
     private final CatalogoEquipeService equipe;
     private final JsonMapper json;
+    private final Clock relogio;
 
     public AtividadeService(AtividadeRepository atividades, AlocacaoSprintRepository alocacoes,
             SprintRepository sprints, HistoricoStatusAtividadeRepository historicoStatus,
             HistoricoPlanejamentoAtividadeRepository historicoPlanejamento, CatalogoEquipeService equipe,
-            JsonMapper json) {
+            JsonMapper json, Clock relogio) {
         this.atividades = atividades;
         this.alocacoes = alocacoes;
         this.sprints = sprints;
@@ -99,6 +102,7 @@ public class AtividadeService {
         this.historicoPlanejamento = historicoPlanejamento;
         this.equipe = equipe;
         this.json = json;
+        this.relogio = relogio;
     }
 
     @Transactional(readOnly = true)
@@ -139,7 +143,8 @@ public class AtividadeService {
     @Transactional(readOnly = true)
     public List<AtividadeResumoResposta> listar(Long atorId, VisaoAtividades visao, Long sprintId,
             Long subsistemaId, Long responsavelId, Boolean apenasMinhas, EstadoAtividade status,
-            PrioridadeAtividade prioridade, String busca, boolean incluirArquivadas, boolean apenasArquivadas) {
+            PrioridadeAtividade prioridade, String busca, boolean incluirArquivadas, boolean apenasArquivadas,
+            TipoAlertaAtividade alerta) {
         if (status != null && !status.ehEstadoDeTrabalho()) {
             throw new RegraDeNegocioException(
                     "NAO_CONCLUIDA representa apenas o resultado histórico em Sprints encerradas, não um estado de trabalho.");
@@ -163,6 +168,7 @@ public class AtividadeService {
             return List.of();
         }
 
+        LocalDate hoje = CalendarioConfig.hoje(relogio);
         List<Long> ids = visiveis.stream().map(Atividade::getId).toList();
         Map<Long, List<AlocacaoSprint>> passagensPorAtividade = alocacoes.listarPorAtividades(ids).stream()
                 .collect(Collectors.groupingBy(al -> al.getAtividade().getId()));
@@ -171,7 +177,8 @@ public class AtividadeService {
                 .sorted(ORDEM_ATIVIDADES)
                 .filter(a -> atendeFiltroAlocacao(
                         passagensPorAtividade.getOrDefault(a.getId(), List.of()), visaoEfetiva, sprintId))
-                .map(a -> resumo(ator, a, passagensPorAtividade.getOrDefault(a.getId(), List.of())))
+                .map(a -> resumo(ator, a, passagensPorAtividade.getOrDefault(a.getId(), List.of()), hoje))
+                .filter(r -> alerta == null || r.alertas().possui(alerta))
                 .toList();
     }
 
@@ -179,7 +186,7 @@ public class AtividadeService {
     public List<AtividadeResumoResposta> listarBacklog(Long atorId, Long subsistemaId, Long responsavelId,
             Boolean apenasMinhas, EstadoAtividade status, PrioridadeAtividade prioridade, String busca) {
         return listar(atorId, VisaoAtividades.BACKLOG, null, subsistemaId, responsavelId, apenasMinhas, status,
-                prioridade, busca, false, false);
+                prioridade, busca, false, false, null);
     }
 
     @Transactional(readOnly = true)
@@ -512,7 +519,8 @@ public class AtividadeService {
         }
     }
 
-    private static AtividadeResumoResposta resumo(Usuario ator, Atividade atividade, List<AlocacaoSprint> passagens) {
+    private static AtividadeResumoResposta resumo(Usuario ator, Atividade atividade, List<AlocacaoSprint> passagens,
+            LocalDate hoje) {
         AlocacaoSprint aberta = alocacaoAberta(passagens);
         int transferencias = contarTransferencias(passagens);
         return new AtividadeResumoResposta(
@@ -528,13 +536,13 @@ public class AtividadeService {
                 AlocacaoAtualResumo.de(aberta),
                 transferencias,
                 atividade.isArquivada(),
-                AlertasAtividadeResumo.NENHUM,
+                AlertasAtividades.daAtividade(atividade, passagens, hoje),
                 capacidades(ator, atividade, aberta != null),
                 atividade.getCriadaEm(),
                 atividade.getAtualizadaEm());
     }
 
-    private static AtividadeDetalheResposta detalhe(Usuario ator, Atividade atividade, List<AlocacaoSprint> passagens) {
+    private AtividadeDetalheResposta detalhe(Usuario ator, Atividade atividade, List<AlocacaoSprint> passagens) {
         AlocacaoSprint aberta = alocacaoAberta(passagens);
         int transferencias = contarTransferencias(passagens);
         return new AtividadeDetalheResposta(
@@ -551,7 +559,7 @@ public class AtividadeService {
                 AlocacaoAtualResumo.de(aberta),
                 transferencias,
                 ArquivamentoResumo.de(atividade),
-                AlertasAtividadeResumo.NENHUM,
+                AlertasAtividades.daAtividade(atividade, passagens, CalendarioConfig.hoje(relogio)),
                 capacidades(ator, atividade, aberta != null),
                 Resumo.de(atividade.getCriadaPor()),
                 atividade.getCriadaEm(),
