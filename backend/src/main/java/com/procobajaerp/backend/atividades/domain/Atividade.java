@@ -135,6 +135,34 @@ public class Atividade {
         this.atualizadaEm = agora;
     }
 
+    /**
+     * Aplica uma transição de andamento do Kanban já validada pelo serviço. Concluir registra o instante da
+     * conclusão; as demais transições preservam o que já estava gravado.
+     */
+    public void alterarAndamento(EstadoAtividade novo, OffsetDateTime agora) {
+        if (!status.transicoesDisponiveis().contains(novo)) {
+            throw new IllegalStateException("Transição de " + status + " para " + novo + " não permitida.");
+        }
+        this.status = novo;
+        this.atualizadaEm = agora;
+        if (novo == EstadoAtividade.CONCLUIDA) {
+            this.concluidaEm = agora;
+        }
+    }
+
+    /**
+     * Devolve uma Atividade concluída ao trabalho. O desfecho já gravado nas Alocações de Sprints encerradas
+     * ({@code estado_no_encerramento}) não é tocado.
+     */
+    public void reabrir(OffsetDateTime agora) {
+        if (status != EstadoAtividade.CONCLUIDA) {
+            throw new IllegalStateException("Só é possível reabrir uma Atividade concluída.");
+        }
+        this.status = EstadoAtividade.EM_ANDAMENTO;
+        this.concluidaEm = null;
+        this.atualizadaEm = agora;
+    }
+
     public boolean isArquivada() {
         return arquivadaEm != null;
     }

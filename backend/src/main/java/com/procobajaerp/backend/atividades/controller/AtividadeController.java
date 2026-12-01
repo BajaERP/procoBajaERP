@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.procobajaerp.backend.atividades.domain.EstadoAtividade;
 import com.procobajaerp.backend.atividades.domain.PrioridadeAtividade;
 import com.procobajaerp.backend.atividades.domain.VisaoAtividades;
+import com.procobajaerp.backend.atividades.dto.AlterarStatusAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.ArquivarAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.AtividadeDetalheResposta;
 import com.procobajaerp.backend.atividades.dto.AtividadeResumoResposta;
@@ -26,6 +27,7 @@ import com.procobajaerp.backend.atividades.dto.CriarAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.EditarAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.HistoricoAtividadeResposta;
 import com.procobajaerp.backend.atividades.dto.OpcoesAtividadesResposta;
+import com.procobajaerp.backend.atividades.dto.ReabrirAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.service.AtividadeService;
 import com.procobajaerp.backend.seguranca.UsuarioAutenticado;
 
@@ -102,5 +104,17 @@ public class AtividadeController {
     public AtividadeDetalheResposta arquivar(@AuthenticationPrincipal UsuarioAutenticado eu, @PathVariable Long id,
             @Valid @RequestBody ArquivarAtividadeRequisicao dados) {
         return atividades.arquivar(eu.getId(), id, dados);
+    }
+
+    @PutMapping("/{id}/status")
+    public AtividadeDetalheResposta alterarStatus(@AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long id, @Valid @RequestBody AlterarStatusAtividadeRequisicao dados) {
+        return atividades.alterarStatus(eu.getId(), id, dados);
+    }
+
+    @PostMapping("/{id}/reabertura")
+    public AtividadeDetalheResposta reabrir(@AuthenticationPrincipal UsuarioAutenticado eu, @PathVariable Long id,
+            @Valid @RequestBody ReabrirAtividadeRequisicao dados) {
+        return atividades.reabrir(eu.getId(), id, dados);
     }
 }
