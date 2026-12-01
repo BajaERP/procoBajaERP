@@ -2,8 +2,11 @@ import { Eye } from 'lucide-react'
 import { formatarData } from '../../../services/atividades/datas'
 import type {
 	Atividade,
+	Indicacao,
 	OpcoesBacklog,
 } from '../../../services/atividades/tipos'
+import { IndicacaoSinais } from './indicacoes/IndicacaoSinais'
+import { indicacoesDaAtividade } from './indicacoes/utils'
 
 function nomesSubsistemas(atividade: Atividade, opcoes: OpcoesBacklog): string {
 	const nomes = atividade.subsistemaIds.map(
@@ -40,10 +43,12 @@ function Status({ arquivada }: { arquivada: boolean }) {
 export function BacklogLista({
 	atividades,
 	opcoes,
+	indicacoes = [],
 	onAbrir,
 }: {
 	atividades: Atividade[]
 	opcoes: OpcoesBacklog
+	indicacoes?: readonly Indicacao[]
 	onAbrir: (atividade: Atividade) => void
 }) {
 	return (
@@ -94,6 +99,13 @@ export function BacklogLista({
 											</span>
 										)}
 									</span>
+									<IndicacaoSinais
+										indicacoes={indicacoesDaAtividade(
+											indicacoes,
+											atividade.id,
+										)}
+										className="mt-1.5"
+									/>
 									{atividade.descricao && (
 										<span className="mt-1 block font-normal text-mute break-words">
 											{atividade.descricao}
@@ -149,6 +161,12 @@ export function BacklogLista({
 									Compartilhada
 								</span>
 							)}
+							<IndicacaoSinais
+								indicacoes={indicacoesDaAtividade(
+									indicacoes,
+									atividade.id,
+								)}
+							/>
 						</div>
 						{atividade.descricao && (
 							<p className="mt-2 text-xs text-mute break-words">

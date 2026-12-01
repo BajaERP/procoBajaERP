@@ -25,11 +25,14 @@ import {
 	ROTULOS_ESTADO,
 	type AtividadeNoQuadro,
 	type EstadoAtividade,
+	type Indicacao,
 	type OpcoesQuadro,
 	type RegistroAndamento,
 	type ResultadoAlocacao,
 } from '../../../../services/atividades/tipos'
 import { ReabrirAtividadeDialog } from './ReabrirAtividadeDialog'
+import { IndicacoesDoAssunto } from '../indicacoes/IndicacoesDoAssunto'
+import { indicacoesDaAtividade } from '../indicacoes/utils'
 import { classeEstado } from './utils'
 
 function rotuloResultado(resultado: ResultadoAlocacao): string {
@@ -129,11 +132,13 @@ function EntradaHistorico({ registro }: { registro: RegistroAndamento }) {
 export function DetalheAndamento({
 	atividade,
 	opcoes,
+	indicacoes = [],
 	onClose,
 	onAtualizada,
 }: {
 	atividade: AtividadeNoQuadro
 	opcoes: OpcoesQuadro
+	indicacoes?: readonly Indicacao[]
 	onClose: () => void
 	onAtualizada: (atividade: AtividadeNoQuadro) => void
 }) {
@@ -307,6 +312,12 @@ export function DetalheAndamento({
 						)}
 					</dl>
 				</section>
+
+				{/* O sinal aparece logo depois do prazo e do estado que o geraram. */}
+				<IndicacoesDoAssunto
+					indicacoes={indicacoesDaAtividade(indicacoes, atividade.id)}
+					tituloId="detalhe-quadro-indicacoes"
+				/>
 
 				<section
 					aria-labelledby="detalhe-quadro-subsistemas"

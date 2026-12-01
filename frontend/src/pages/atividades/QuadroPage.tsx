@@ -285,6 +285,7 @@ export default function QuadroPage() {
 				<DetalheAndamento
 					atividade={detalhe}
 					opcoes={opcoes}
+					indicacoes={indicacoes}
 					onClose={() => setDetalhe(null)}
 					onAtualizada={aoAtualizarDetalhe}
 				/>

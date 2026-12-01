@@ -7,10 +7,15 @@ import {
 	backlogService,
 	registrarAtorBacklog,
 } from '../../services/atividades/backlog'
+import {
+	DEMO_INDICACOES_CHANGED,
+	indicacoesService,
+} from '../../services/atividades/indicacoes'
 import type {
 	Atividade,
 	CapacidadesBacklogAtividade,
 	FiltrosBacklog,
+	Indicacao,
 	OpcoesBacklog,
 } from '../../services/atividades/tipos'
 import { BacklogFiltros } from '../../components/pages/atividades/BacklogFiltros'
@@ -64,6 +69,7 @@ export default function BacklogPage() {
 		useState<CapacidadesBacklogAtividade | null>(null)
 	const [formulario, setFormulario] = useState<Formulario | null>(null)
 	const [arquivando, setArquivando] = useState<Atividade | null>(null)
+	const [indicacoes, setIndicacoes] = useState<Indicacao[]>([])
 	const [focarTitulo, setFocarTitulo] = useState(false)
 	const tituloRef = useRef<HTMLHeadingElement>(null)
 
@@ -127,6 +133,35 @@ export default function BacklogPage() {
 			window.clearTimeout(temporizador)
 		}
 	}, [user?.id, dataRevision, revisao, tentativaLista, filtros])
+
+	// Uma única consulta alimenta os selos da lista e o detalhe da atividade.
+	// A falha é silenciosa: o selo é um reforço, não bloqueia o Backlog.
+	useEffect(() => {
+		let ativo = true
+		const carregar = () => {
+			indicacoesService
+				.listarIndicacoes({})
+				.then((lista) => {
+					if (ativo) setIndicacoes(lista)
+				})
+				.catch(() => {
+					if (ativo) setIndicacoes([])
+				})
+		}
+		carregar()
+		window.addEventListener(DEMO_INDICACOES_CHANGED, carregar)
+		return () => {
+			ativo = false
+			window.removeEventListener(DEMO_INDICACOES_CHANGED, carregar)
+		}
+	}, [
+		user?.id,
+		user?.role,
+		user?.subsistemaId,
+		dataRevision,
+		revisao,
+		tentativaLista,
+	])
 
 	useEffect(() => {
 		if (!detalhe) {
@@ -265,6 +300,7 @@ export default function BacklogPage() {
 							<BacklogLista
 								atividades={atividades}
 								opcoes={opcoesState.data}
+								indicacoes={indicacoes}
 								onAbrir={setDetalhe}
 							/>
 						)}
@@ -288,6 +324,7 @@ export default function BacklogPage() {
 				<DetalheAtividade
 					atividade={detalhe}
 					opcoes={opcoes}
+					indicacoes={indicacoes}
 					capacidades={
 						capacidadesDetalhe ?? SEM_CAPACIDADES_DA_ATIVIDADE
 					}

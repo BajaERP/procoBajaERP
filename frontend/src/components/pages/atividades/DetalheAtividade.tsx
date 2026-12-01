@@ -7,8 +7,11 @@ import {
 import type {
 	Atividade,
 	CapacidadesBacklogAtividade,
+	Indicacao,
 	OpcoesBacklog,
 } from '../../../services/atividades/tipos'
+import { IndicacoesDoAssunto } from './indicacoes/IndicacoesDoAssunto'
+import { indicacoesDaAtividade } from './indicacoes/utils'
 
 function Badge({
 	children,
@@ -36,6 +39,7 @@ export function DetalheAtividade({
 	atividade,
 	opcoes,
 	capacidades,
+	indicacoes = [],
 	onClose,
 	onEditar,
 	onArquivar,
@@ -43,6 +47,7 @@ export function DetalheAtividade({
 	atividade: Atividade
 	opcoes: OpcoesBacklog
 	capacidades: CapacidadesBacklogAtividade
+	indicacoes?: readonly Indicacao[]
 	onClose: () => void
 	onEditar?: () => void
 	onArquivar?: () => void
@@ -156,6 +161,12 @@ export function DetalheAtividade({
 						</div>
 					</dl>
 				</section>
+
+				{/* Os sinais do contrato explicam o prazo e o andamento acima. */}
+				<IndicacoesDoAssunto
+					indicacoes={indicacoesDaAtividade(indicacoes, atividade.id)}
+					tituloId="detalhe-atividade-indicacoes"
+				/>
 
 				<section aria-labelledby="detalhe-subsistemas" className="mt-6">
 					<h3
