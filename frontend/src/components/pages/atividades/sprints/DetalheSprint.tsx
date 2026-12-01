@@ -5,9 +5,12 @@ import {
 	LoaderCircle,
 	Lock,
 	Pencil,
+	Play,
+	UserPlus,
 	Users,
 	X,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import {
 	formatarData,
 	formatarDataHora,
@@ -17,9 +20,12 @@ import {
 	ROTULOS_ESTADO,
 	type CapacidadesSprints,
 	type OpcaoResumo,
+	type OpcaoSprint,
 	type Sprint,
 	type SprintDetalhe,
 } from '../../../../services/atividades/tipos'
+import { AlocarAtividadeDialog } from './AlocarAtividadeDialog'
+import { IniciarSprintDialog } from './IniciarSprintDialog'
 import {
 	classeSituacaoSprint,
 	periodoEfetivo,
@@ -49,15 +55,19 @@ function nomeSubsistema(ids: string[], subsistemas: OpcaoResumo[]): string {
 export function DetalheSprint({
 	sprint,
 	capacidades,
+	sprintsDisponiveis,
 	subsistemas,
 	onClose,
 	onEditar,
+	onAtualizada,
 }: {
 	sprint: ResumoSprint
 	capacidades: CapacidadesSprints
+	sprintsDisponiveis: OpcaoSprint[]
 	subsistemas: OpcaoResumo[]
 	onClose: () => void
 	onEditar: (detalhe: SprintDetalhe) => void
+	onAtualizada: (detalhe: SprintDetalhe) => void
 }) {
 	const painelRef = useRef<HTMLDialogElement>(null)
 	const tituloRef = useRef<HTMLHeadingElement>(null)
@@ -65,6 +75,8 @@ export function DetalheSprint({
 	const [carregando, setCarregando] = useState(true)
 	const [erro, setErro] = useState<string | null>(null)
 	const [tentativa, setTentativa] = useState(0)
+	const [iniciando, setIniciando] = useState(false)
+	const [alocando, setAlocando] = useState(false)
 
 	useEffect(() => {
 		const dialog = painelRef.current!
@@ -112,7 +124,29 @@ export function DetalheSprint({
 
 	const situacao = detalhe?.situacao ?? sprint.situacao
 	const podeEditar = capacidades.editar && situacao === 'planejada'
+	const podeIniciar = capacidades.iniciar && situacao === 'planejada'
+	const podeAlocar =
+		capacidades.alocar &&
+		situacao !== 'encerrada' &&
+		sprintsDisponiveis.some((item) => item.id === sprint.id)
 	const efetivo = detalhe ? periodoEfetivo(detalhe) : null
+
+	function aoIniciada(atualizada: SprintDetalhe) {
+		setIniciando(false)
+		setDetalhe(atualizada)
+		onAtualizada(atualizada)
+		toast.success(`Sprint iniciada: ${atualizada.nome}.`, {
+			toasterId: 'atividades-sprints',
+		})
+		window.requestAnimationFrame(() =>
+			tituloRef.current?.focus({ preventScroll: true }),
+		)
+	}
+
+	function aoAlocada(atualizada: SprintDetalhe) {
+		setDetalhe(atualizada)
+		onAtualizada(atualizada)
+	}
 
 	return (
 		<dialog
@@ -309,9 +343,9 @@ export function DetalheSprint({
 
 						{detalhe.situacao === 'em-andamento' && (
 							<p className="mt-6 rounded-md border border-state-info bg-state-info-bg px-4 py-3 text-sm text-state-info">
-								Sprint em andamento: consulte os dados e as
-								atividades alocadas. O encerramento é feito no
-								fluxo próprio de encerramento.
+								Sprint em andamento: esta tela permite consultar
+								os dados e alocar atividades. O encerramento é
+								feito no fluxo próprio de encerramento.
 							</p>
 						)}
 
@@ -384,12 +418,16 @@ export function DetalheSprint({
 							)}
 						</section>
 
-						{!podeEditar && detalhe.situacao !== 'encerrada' && (
-							<p className="mt-6 rounded-md border border-state-info bg-state-info-bg px-4 py-3 text-sm text-state-info">
-								Seu perfil pode consultar esta sprint, mas não
-								pode editá-la.
-							</p>
-						)}
+						{!podeEditar &&
+							!podeIniciar &&
+							!podeAlocar &&
+							detalhe.situacao !== 'encerrada' && (
+								<p className="mt-6 rounded-md border border-state-info bg-state-info-bg px-4 py-3 text-sm text-state-info">
+									Seu perfil pode consultar esta sprint, mas
+									não pode editá-la, iniciá-la ou alocar
+									atividades.
+								</p>
+							)}
 
 						<p className="mt-6 border-t border-hairline-soft pt-3 text-xs text-mute">
 							{detalhe.inicioEfetivo
@@ -421,8 +459,44 @@ export function DetalheSprint({
 							<Pencil size={16} aria-hidden="true" /> Editar
 						</button>
 					)}
+					{podeAlocar && detalhe && (
+						<button
+							type="button"
+							onClick={() => setAlocando(true)}
+							className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-hairline bg-canvas px-4 text-sm font-semibold text-ink hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red"
+						>
+							<UserPlus size={16} aria-hidden="true" /> Alocar
+							atividade
+						</button>
+					)}
+					{podeIniciar && detalhe && (
+						<button
+							type="button"
+							onClick={() => setIniciando(true)}
+							className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-red px-4 text-sm font-semibold text-white hover:bg-red-pressed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red"
+						>
+							<Play size={16} aria-hidden="true" /> Iniciar sprint
+						</button>
+					)}
 				</div>
 			</footer>
+
+			{iniciando && detalhe && (
+				<IniciarSprintDialog
+					sprint={detalhe}
+					onClose={() => setIniciando(false)}
+					onIniciada={aoIniciada}
+				/>
+			)}
+
+			{alocando && detalhe && (
+				<AlocarAtividadeDialog
+					sprint={detalhe}
+					subsistemas={subsistemas}
+					onClose={() => setAlocando(false)}
+					onAlocada={aoAlocada}
+				/>
+			)}
 		</dialog>
 	)
 }

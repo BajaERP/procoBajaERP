@@ -174,6 +174,10 @@ export default function SprintsPage() {
 		})
 	}
 
+	function aoAtualizarDetalhe() {
+		recarregar()
+	}
+
 	function simularFalha() {
 		void sprintsService.simularFalhaNaProximaConsulta?.()
 		setTentativaLista((valor) => valor + 1)
@@ -281,12 +285,14 @@ export default function SprintsPage() {
 					key={detalhe.id}
 					sprint={detalhe}
 					capacidades={opcoes.capacidades}
+					sprintsDisponiveis={opcoes.disponiveis}
 					subsistemas={subsistemas}
 					onClose={() => setDetalhe(null)}
 					onEditar={(sprint) => {
 						setFormulario({ modo: 'editar', sprint })
 						setDetalhe(null)
 					}}
+					onAtualizada={aoAtualizarDetalhe}
 				/>
 			)}
 
