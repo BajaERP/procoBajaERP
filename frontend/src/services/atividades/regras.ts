@@ -415,6 +415,8 @@ export const CAPACIDADES_SPRINTS_NENHUMA: CapacidadesSprints = {
 	editar: false,
 	iniciar: false,
 	alocar: false,
+	retirar: false,
+	encerrar: false,
 }
 
 /**
@@ -456,7 +458,8 @@ export function validarPeriodoSprint(
 
 /**
  * Capacidades de planejamento de Sprints. Somente Capitão e Gestor criam,
- * editam, iniciam e alocam; os demais perfis apenas consultam.
+ * editam, iniciam, alocam, retiram e encerram; os demais perfis apenas
+ * consultam.
  */
 export function capacidadesSprintsPorPerfil(
 	perfil: UserRole | null | undefined,
@@ -469,6 +472,8 @@ export function capacidadesSprintsPorPerfil(
 			editar: true,
 			iniciar: true,
 			alocar: true,
+			retirar: true,
+			encerrar: true,
 		}
 	return {
 		consultar: true,
@@ -476,6 +481,8 @@ export function capacidadesSprintsPorPerfil(
 		editar: false,
 		iniciar: false,
 		alocar: false,
+		retirar: false,
+		encerrar: false,
 	}
 }
 

@@ -70,7 +70,34 @@ export interface Alocacao {
 	resultado?: ResultadoAlocacao
 }
 
-export type ContextoRegistroAndamento = 'quadro' | 'encerramento-sprint'
+/**
+ * Destino escolhido ao retirar uma Atividade da Sprint ou ao encerrá-la com
+ * pendências: volta ao Backlog ou segue para outra Sprint planejada.
+ */
+export type DestinoPendencia =
+	{ tipo: 'backlog' } | { tipo: 'sprint'; sprintId: string }
+
+/**
+ * Passagem histórica de uma Atividade por uma Sprint. Preserva a origem, o
+ * estado de trabalho e o prazo do momento em que a Alocação foi encerrada,
+ * inclusive quando houve retirada. A passagem vigente só aparece depois do
+ * encerramento da Alocação.
+ */
+export interface PassagemAlocacao {
+	sprintId: string
+	sprintNome: string
+	inicioPlanejado: string
+	fimPlanejado: string
+	estadoNoMomento: EstadoAtividade
+	prazo: string | null
+	motivo: string | null
+	autorNome: string | null
+	em: string
+	resultado: ResultadoAlocacao | null
+}
+
+export type ContextoRegistroAndamento =
+	'quadro' | 'retirada-sprint' | 'encerramento-sprint'
 
 /**
  * Entrada do histórico de andamento. `de` é `null` quando a Atividade ainda
@@ -88,6 +115,8 @@ export interface RegistroAndamento {
 	em: string
 	contexto: ContextoRegistroAndamento
 	resultado?: ResultadoAlocacao
+	/** Destino decidido na retirada ou no encerramento da Sprint. */
+	destino?: DestinoPendencia
 }
 
 export interface CapacidadesBacklog {
@@ -205,13 +234,24 @@ export type CamposAtividade =
 	| 'estimativa'
 
 export type ErrosAtividade = Partial<
-	Record<CamposAtividade | 'motivo' | 'confirmacao' | CamposSprint, string>
->
+	Record<
+		CamposAtividade | 'motivo' | 'confirmacao' | 'destino' | CamposSprint,
+		string
+	>
+> & {
+	/** Erros por Atividade, usados na retirada e no encerramento. */
+	[campo: string]: string | undefined
+}
 
 /** Campos de formulário do planejamento de Sprint. */
 export type CamposSprint = 'nome' | 'inicioPlanejado' | 'fimPlanejado'
 
-export type ErrosSprint = Partial<Record<CamposSprint, string>>
+export type ErrosSprint = Partial<
+	Record<CamposSprint | 'destino' | 'motivo' | 'confirmacao', string>
+> & {
+	/** Erros por pendência, chaveados pelo id da Atividade. */
+	[campo: string]: string | undefined
+}
 
 /** Erros de período: somente as datas planejadas. */
 export type ErrosPeriodoSprint = Partial<
@@ -272,6 +312,8 @@ export interface CapacidadesSprints {
 	editar: boolean
 	iniciar: boolean
 	alocar: boolean
+	retirar: boolean
+	encerrar: boolean
 }
 
 export interface FiltrosSprints {
@@ -288,6 +330,58 @@ export interface OpcaoSprint extends Sprint {
 /** Sprint com as Atividades alocadas e as capacidades de cada uma. */
 export interface SprintDetalhe extends Sprint {
 	atividades: AtividadeNoQuadro[]
+}
+
+/**
+ * Pendência do encerramento: Atividade ainda alocada na Sprint e não
+ * concluída. O destino é decidido antes de encerrar.
+ */
+export interface PendenciaSprint {
+	atividade: AtividadeNoQuadro
+}
+
+/** Retirada registrada no histórico da Alocação. */
+export interface RetiradaPendencia {
+	motivo: string
+	autorNome: string
+	em: string
+	destino: DestinoPendencia
+}
+
+/**
+ * Item do resultado de uma Sprint. `estadoAtual` é o estado de trabalho de
+ * hoje; `resultado` é a decisão histórica gravada no encerramento e `retirada`
+ * separa a saída voluntária da pendência não concluída.
+ */
+export interface ItemResultadoSprint {
+	atividadeId: string
+	titulo: string
+	estadoAtual: EstadoAtividade
+	resultado: ResultadoAlocacao | null
+	retirada: RetiradaPendencia | null
+	passagens: PassagemAlocacao[]
+	prazo: string | null
+	destino: DestinoPendencia | null
+}
+
+/**
+ * Resultado da Sprint: final quando encerrada, parcial enquanto em andamento.
+ */
+export interface ResultadoSprint {
+	sprint: Sprint
+	itens: ItemResultadoSprint[]
+}
+
+/** Entrada da retirada de uma Atividade durante a Sprint. */
+export interface EntradaRetiradaSprint {
+	motivo: string
+	destino: DestinoPendencia
+}
+
+/** Entrada do encerramento: confirmação e destino de cada pendência. */
+export interface EntradaEncerramentoSprint {
+	confirmado: boolean
+	destinos: Record<string, DestinoPendencia>
 }
 
 export interface NovaSprint {

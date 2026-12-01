@@ -33,6 +33,9 @@ import type {
 	CapacidadesBacklogAtividade,
 	CapacidadesSprints,
 	ConfirmacaoSprint,
+	DestinoPendencia,
+	EntradaEncerramentoSprint,
+	EntradaRetiradaSprint,
 	ErrosAtividade,
 	ErrosSprint,
 	EstadoAtividade,
@@ -40,13 +43,19 @@ import type {
 	FiltrosBacklog,
 	FiltrosQuadro,
 	FiltrosSprints,
+	ItemResultadoSprint,
 	NovaAtividade,
 	NovaSprint,
 	OpcaoSprint,
 	OpcoesBacklog,
 	OpcoesQuadro,
 	OpcoesSprints,
+	PassagemAlocacao,
+	PendenciaSprint,
 	RegistroAndamento,
+	ResultadoAlocacao,
+	ResultadoSprint,
+	SituacaoSprint,
 	SprintDetalhe,
 } from '../../services/atividades/tipos.ts'
 import {
@@ -59,6 +68,7 @@ import { criarSeedQuadro, fonteEquipeDemo } from './seed.ts'
 import type {
 	AlocacaoArmazenada,
 	AtividadeArmazenada,
+	FechamentoAlocacao,
 	FonteEquipeBacklog,
 	QuadroArmazenado,
 	SprintArmazenada,
@@ -126,6 +136,22 @@ export interface BacklogStore {
 		sprintId: string,
 		atividadeId: string,
 	): SprintDetalhe
+	listarPendencias(
+		ator: AtorBacklog | null,
+		sprintId: string,
+	): PendenciaSprint[]
+	retirarAtividade(
+		ator: AtorBacklog | null,
+		sprintId: string,
+		atividadeId: string,
+		entrada: EntradaRetiradaSprint,
+	): SprintDetalhe
+	encerrarSprint(
+		ator: AtorBacklog | null,
+		sprintId: string,
+		entrada: EntradaEncerramentoSprint,
+	): ResultadoSprint
+	obterResultado(ator: AtorBacklog | null, sprintId: string): ResultadoSprint
 	simularFalhaNaProximaConsulta(): void
 	restaurar(): void
 }
@@ -397,6 +423,117 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 		return {
 			...sprint,
 			atividades: filtrarQuadro(atividades, {}),
+		}
+	}
+
+	function alocacaoVigente(
+		atividade: AtividadeArmazenada,
+	): AlocacaoArmazenada | null {
+		if (!atividade.alocacaoId) return null
+		return (
+			dados.alocacoes.find((item) => item.id === atividade.alocacaoId) ??
+			null
+		)
+	}
+
+	/**
+	 * Destino aceito pela retirada e pelo encerramento: o Backlog ou uma Sprint
+	 * planejada diferente da atual. Sprints em andamento e encerradas recusam.
+	 */
+	function validarDestino(
+		destino: DestinoPendencia | null | undefined,
+		sprintAtualId: string,
+	): string | null {
+		if (!destino) return 'Selecione o destino da pendência.'
+		if (destino.tipo === 'backlog') return null
+		if (!destino.sprintId) return 'Selecione a Sprint de destino.'
+		if (destino.sprintId === sprintAtualId)
+			return 'Escolha um destino diferente da Sprint atual.'
+		const sprint = dados.sprints.find(
+			(item) => item.id === destino.sprintId,
+		)
+		if (!sprint) return 'A Sprint de destino não foi encontrada.'
+		if (sprint.situacao === 'em-andamento')
+			return 'Escolha o Backlog ou uma Sprint planejada.'
+		if (sprint.situacao === 'encerrada')
+			return 'Sprints encerradas não aceitam novas Alocações.'
+		return null
+	}
+
+	/**
+	 * Passagens históricas preservadas: cada Alocação já encerrada rende uma
+	 * passagem com origem, estado e prazo do momento do fechamento.
+	 */
+	function passagensDaAtividade(atividadeId: string): PassagemAlocacao[] {
+		const passagens: PassagemAlocacao[] = []
+		for (const alocacao of dados.alocacoes) {
+			if (alocacao.atividadeId !== atividadeId) continue
+			const fechamento = alocacao.fechamento
+			if (!fechamento) continue
+			const sprint = dados.sprints.find(
+				(item) => item.id === alocacao.sprintId,
+			)
+			if (!sprint) continue
+			passagens.push({
+				sprintId: sprint.id,
+				sprintNome: sprint.nome,
+				inicioPlanejado: sprint.inicioPlanejado,
+				fimPlanejado: sprint.fimPlanejado,
+				estadoNoMomento: fechamento.estadoNoMomento,
+				prazo: fechamento.prazo,
+				motivo: fechamento.motivo,
+				autorNome: fechamento.autorNome,
+				em: fechamento.em,
+				resultado: alocacao.resultado ?? null,
+			})
+		}
+		return passagens.sort((a, b) => a.em.localeCompare(b.em))
+	}
+
+	function resultadoDaSprint(
+		sprint: SprintArmazenada,
+		ator: AtorBacklog,
+		fonte: FonteEquipeBacklog,
+	): ResultadoSprint {
+		const ativos = ativosDaFonte(fonte)
+		const itens: ItemResultadoSprint[] = []
+		for (const alocacao of dados.alocacoes) {
+			if (alocacao.sprintId !== sprint.id) continue
+			const armazenada = dados.atividades.find(
+				(item) => item.id === alocacao.atividadeId,
+			)
+			if (!armazenada) continue
+			const atividade = paraAtividade(armazenada, fonte, dados)
+			if (!atividadeVisivelPara(atividade, ator, ativos)) continue
+			const fechamento = alocacao.fechamento
+			const retirada =
+				fechamento?.contexto === 'retirada-sprint'
+					? {
+							motivo: fechamento.motivo ?? '',
+							autorNome: fechamento.autorNome,
+							em: fechamento.em,
+							destino:
+								fechamento.destino ??
+								({ tipo: 'backlog' } as const),
+						}
+					: null
+			itens.push({
+				atividadeId: atividade.id,
+				titulo: atividade.titulo,
+				// Estado de trabalho de hoje, separado do resultado histórico.
+				estadoAtual: atividade.estado,
+				resultado: alocacao.resultado ?? null,
+				retirada,
+				passagens: passagensDaAtividade(atividade.id),
+				prazo: atividade.prazo,
+				destino: fechamento?.destino ?? null,
+			})
+		}
+		return {
+			sprint: { ...sprint },
+			itens: itens.sort((a, b) =>
+				a.titulo.localeCompare(b.titulo, 'pt-BR'),
+			),
 		}
 	}
 
@@ -920,6 +1057,288 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				),
 			}
 			return detalheDaSprint(
+				encontrarSprint(sprintId),
+				atual,
+				opcoes.fonteEquipe(),
+			)
+		},
+		listarPendencias(ator, sprintId) {
+			const atual = exigirAtor(ator)
+			const sprint = encontrarSprint(sprintId)
+			const fonte = opcoes.fonteEquipe()
+			const ativos = ativosDaFonte(fonte)
+			const pendencias: PendenciaSprint[] = []
+			for (const atividade of dados.atividades) {
+				if (atividade.arquivada) continue
+				if (atividade.estado === 'concluida') continue
+				if (alocacaoVigente(atividade)?.sprintId !== sprint.id) continue
+				const resolvida = paraAtividade(atividade, fonte, dados)
+				if (!atividadeVisivelPara(resolvida, atual, ativos)) continue
+				pendencias.push({
+					atividade: comCapacidades(resolvida, atual),
+				})
+			}
+			return pendencias.sort((a, b) =>
+				a.atividade.titulo.localeCompare(b.atividade.titulo, 'pt-BR'),
+			)
+		},
+		retirarAtividade(ator, sprintId, atividadeId, entrada) {
+			// Permissão → Sprint existe → não encerrada → alocada nesta Sprint
+			// → motivo → destino.
+			const atual = exigirCapacidadeSprints(
+				ator,
+				'retirar',
+				'Seu perfil não pode retirar atividades de Sprints.',
+			)
+			const sprint = encontrarSprint(sprintId)
+			if (sprint.situacao === 'encerrada')
+				throw new ErroConflito(
+					'Sprints encerradas são imutáveis: não é possível retirar atividades.',
+				)
+			const atividade = encontrar(atividadeId)
+			const alocacao = alocacaoVigente(atividade)
+			if (!alocacao || alocacao.sprintId !== sprint.id)
+				throw new ErroConflito(
+					'A atividade não está alocada nesta Sprint.',
+				)
+			if (atividade.arquivada)
+				throw new ErroConflito(
+					'Atividades arquivadas não fazem parte do Quadro.',
+				)
+			const motivo = (entrada.motivo ?? '').trim()
+			if (!motivo)
+				throw new ErroValidacao('Informe o motivo da retirada.', {
+					motivo: 'Informe o motivo da retirada.',
+				})
+			if (motivo.length > MOTIVO_MAXIMO)
+				throw new ErroValidacao(
+					`O motivo da retirada deve ter até ${MOTIVO_MAXIMO} caracteres.`,
+					{
+						motivo: `O motivo da retirada deve ter até ${MOTIVO_MAXIMO} caracteres.`,
+					},
+				)
+			const erroDestino = validarDestino(entrada.destino, sprint.id)
+			if (erroDestino)
+				throw new ErroValidacao(erroDestino, {
+					destino: erroDestino,
+				})
+			const destino = entrada.destino
+			const fonte = opcoes.fonteEquipe()
+			const autorNome = pessoaDaFonte(fonte, atual.id).nome
+			const em = agora()
+			const resultado: ResultadoAlocacao = 'nao-concluida'
+			const registro: RegistroAndamento = {
+				id: `reg-${crypto.randomUUID()}`,
+				de: atividade.estado,
+				para: atividade.estado,
+				motivo,
+				autorId: atual.id,
+				autorNome,
+				em,
+				contexto: 'retirada-sprint',
+				resultado,
+				destino,
+			}
+			const fechamento: FechamentoAlocacao = {
+				em,
+				estadoNoMomento: atividade.estado,
+				prazo: atividade.prazo,
+				motivo,
+				autorId: atual.id,
+				autorNome,
+				contexto: 'retirada-sprint',
+				destino,
+			}
+			const novaAlocacao: AlocacaoArmazenada | null =
+				destino.tipo === 'sprint'
+					? {
+							id: `aloc-${crypto.randomUUID()}`,
+							atividadeId: atividade.id,
+							sprintId: destino.sprintId,
+						}
+					: null
+			dados = {
+				...dados,
+				alocacoes: [
+					...dados.alocacoes.map((item) =>
+						item.id === alocacao.id
+							? {
+									...item,
+									resultado,
+									fechamento,
+								}
+							: item,
+					),
+					...(novaAlocacao ? [novaAlocacao] : []),
+				],
+				atividades: dados.atividades.map((item) =>
+					item.id === atividade.id
+						? {
+								...item,
+								// Estado e prazo são preservados na transferência.
+								alocacaoId: novaAlocacao?.id ?? null,
+								historico: [...item.historico, registro],
+								atualizadaEm: em,
+							}
+						: item,
+				),
+			}
+			return detalheDaSprint(sprint, atual, opcoes.fonteEquipe())
+		},
+		encerrarSprint(ator, sprintId, entrada) {
+			// Permissão → Sprint existe → não encerrada → confirmação →
+			// todos os destinos válidos antes de alterar qualquer coisa.
+			const atual = exigirCapacidadeSprints(
+				ator,
+				'encerrar',
+				'Seu perfil não pode encerrar Sprints.',
+			)
+			const sprint = encontrarSprint(sprintId)
+			if (sprint.situacao === 'encerrada')
+				throw new ErroConflito('Sprints encerradas são imutáveis.')
+			if (entrada?.confirmado !== true)
+				throw new ErroValidacao('Confirme o encerramento da Sprint.', {
+					confirmacao: 'Confirme o encerramento da Sprint.',
+				})
+			const destinos = entrada.destinos ?? {}
+			const pendencias = dados.atividades.filter(
+				(atividade) =>
+					!atividade.arquivada &&
+					atividade.estado !== 'concluida' &&
+					alocacaoVigente(atividade)?.sprintId === sprint.id,
+			)
+			const campos: ErrosAtividade = {}
+			const destinoPorAtividade = new Map<string, DestinoPendencia>()
+			for (const pendencia of pendencias) {
+				const destino = destinos[pendencia.id]
+				const mensagem = validarDestino(destino, sprint.id)
+				if (mensagem) campos[pendencia.id] = mensagem
+				else if (destino) destinoPorAtividade.set(pendencia.id, destino)
+			}
+			if (Object.keys(campos).length)
+				throw new ErroValidacao(
+					'Revise os destinos das pendências antes de encerrar.',
+					campos,
+				)
+			const fonte = opcoes.fonteEquipe()
+			const autorNome = pessoaDaFonte(fonte, atual.id).nome
+			const em = agora()
+			const fechamentos = new Map<string, FechamentoAlocacao>()
+			const resultados = new Map<string, ResultadoAlocacao>()
+			const novasAlocacoes: AlocacaoArmazenada[] = []
+			const alocacaoDestino = new Map<string, string | null>()
+			for (const atividade of dados.atividades) {
+				if (atividade.arquivada) continue
+				const alocacao = alocacaoVigente(atividade)
+				if (!alocacao || alocacao.sprintId !== sprint.id) continue
+				const concluida = atividade.estado === 'concluida'
+				const destino = concluida
+					? undefined
+					: destinoPorAtividade.get(atividade.id)
+				if (!concluida && !destino) continue
+				const motivo = concluida
+					? 'Atividade concluída ao fim da Sprint.'
+					: 'Sprint encerrada com a atividade pendente.'
+				fechamentos.set(alocacao.id, {
+					em,
+					estadoNoMomento: atividade.estado,
+					prazo: atividade.prazo,
+					motivo,
+					autorId: atual.id,
+					autorNome,
+					contexto: 'encerramento-sprint',
+					...(destino ? { destino } : {}),
+				})
+				resultados.set(
+					alocacao.id,
+					concluida ? 'concluida' : 'nao-concluida',
+				)
+				if (!concluida && destino) {
+					if (destino.tipo === 'sprint') {
+						const nova: AlocacaoArmazenada = {
+							id: `aloc-${crypto.randomUUID()}`,
+							atividadeId: atividade.id,
+							sprintId: destino.sprintId,
+						}
+						novasAlocacoes.push(nova)
+						alocacaoDestino.set(atividade.id, nova.id)
+					} else {
+						alocacaoDestino.set(atividade.id, null)
+					}
+				}
+			}
+			const registros = new Map<string, RegistroAndamento>()
+			for (const atividade of dados.atividades) {
+				const alocacao = alocacaoVigente(atividade)
+				if (!alocacao) continue
+				const fechamento = fechamentos.get(alocacao.id)
+				if (!fechamento) continue
+				registros.set(atividade.id, {
+					id: `reg-${crypto.randomUUID()}`,
+					de: atividade.estado,
+					para: atividade.estado,
+					...(fechamento.motivo ? { motivo: fechamento.motivo } : {}),
+					autorId: atual.id,
+					autorNome,
+					em,
+					contexto: 'encerramento-sprint',
+					resultado:
+						atividade.estado === 'concluida'
+							? 'concluida'
+							: 'nao-concluida',
+					...(fechamento.destino
+						? { destino: fechamento.destino }
+						: {}),
+				})
+			}
+			dados = {
+				...dados,
+				sprints: dados.sprints.map((item) =>
+					item.id === sprint.id
+						? {
+								...item,
+								situacao: 'encerrada' as SituacaoSprint,
+								fimEfetivo: em,
+							}
+						: item,
+				),
+				alocacoes: [
+					...dados.alocacoes.map((item) => {
+						const fechamento = fechamentos.get(item.id)
+						if (!fechamento) return item
+						const resultado: ResultadoAlocacao =
+							resultados.get(item.id) ?? 'nao-concluida'
+						return {
+							...item,
+							resultado,
+							fechamento,
+						}
+					}),
+					...novasAlocacoes,
+				],
+				atividades: dados.atividades.map((item) => {
+					const registro = registros.get(item.id)
+					if (!registro) return item
+					const concluida = item.estado === 'concluida'
+					return {
+						...item,
+						alocacaoId: concluida
+							? item.alocacaoId
+							: (alocacaoDestino.get(item.id) ?? null),
+						historico: [...item.historico, registro],
+						atualizadaEm: em,
+					}
+				}),
+			}
+			return resultadoDaSprint(
+				encontrarSprint(sprint.id),
+				atual,
+				opcoes.fonteEquipe(),
+			)
+		},
+		obterResultado(ator, sprintId) {
+			const atual = exigirAtor(ator)
+			return resultadoDaSprint(
 				encontrarSprint(sprintId),
 				atual,
 				opcoes.fonteEquipe(),
