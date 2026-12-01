@@ -227,7 +227,9 @@ export default function SprintsPage() {
 							!capacidades.criar &&
 							!capacidades.editar &&
 							!capacidades.iniciar &&
-							!capacidades.alocar && <SprintsSomenteLeitura />}
+							!capacidades.alocar &&
+							!capacidades.retirar &&
+							!capacidades.encerrar && <SprintsSomenteLeitura />}
 						<SprintsFiltros
 							filtros={filtros}
 							total={
@@ -285,6 +287,7 @@ export default function SprintsPage() {
 					key={detalhe.id}
 					sprint={detalhe}
 					capacidades={opcoes.capacidades}
+					sprints={opcoes.sprints}
 					sprintsDisponiveis={opcoes.disponiveis}
 					subsistemas={subsistemas}
 					onClose={() => setDetalhe(null)}

@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import {
 	CalendarClock,
 	CalendarDays,
+	ClipboardList,
+	Flag,
 	LoaderCircle,
 	Lock,
 	Pencil,
 	Play,
+	Undo2,
 	UserPlus,
 	Users,
 	X,
@@ -18,14 +21,19 @@ import {
 import { sprintsService } from '../../../../services/atividades/sprints'
 import {
 	ROTULOS_ESTADO,
+	type AtividadeNoQuadro,
 	type CapacidadesSprints,
 	type OpcaoResumo,
 	type OpcaoSprint,
+	type ResultadoSprint,
 	type Sprint,
 	type SprintDetalhe,
 } from '../../../../services/atividades/tipos'
 import { AlocarAtividadeDialog } from './AlocarAtividadeDialog'
+import { EncerrarSprintDialog } from './EncerrarSprintDialog'
 import { IniciarSprintDialog } from './IniciarSprintDialog'
+import { ResultadoSprintDialog } from './ResultadoSprintDialog'
+import { RetirarAtividadeDialog } from './RetirarAtividadeDialog'
 import {
 	classeSituacaoSprint,
 	periodoEfetivo,
@@ -55,6 +63,7 @@ function nomeSubsistema(ids: string[], subsistemas: OpcaoResumo[]): string {
 export function DetalheSprint({
 	sprint,
 	capacidades,
+	sprints,
 	sprintsDisponiveis,
 	subsistemas,
 	onClose,
@@ -63,6 +72,8 @@ export function DetalheSprint({
 }: {
 	sprint: ResumoSprint
 	capacidades: CapacidadesSprints
+	/** Todas as Sprints, para destinos e nomes no resultado. */
+	sprints: OpcaoSprint[]
 	sprintsDisponiveis: OpcaoSprint[]
 	subsistemas: OpcaoResumo[]
 	onClose: () => void
@@ -71,12 +82,16 @@ export function DetalheSprint({
 }) {
 	const painelRef = useRef<HTMLDialogElement>(null)
 	const tituloRef = useRef<HTMLHeadingElement>(null)
+	const atividadesRef = useRef<HTMLHeadingElement>(null)
 	const [detalhe, setDetalhe] = useState<SprintDetalhe | null>(null)
 	const [carregando, setCarregando] = useState(true)
 	const [erro, setErro] = useState<string | null>(null)
 	const [tentativa, setTentativa] = useState(0)
 	const [iniciando, setIniciando] = useState(false)
 	const [alocando, setAlocando] = useState(false)
+	const [retirando, setRetirando] = useState<AtividadeNoQuadro | null>(null)
+	const [encerrando, setEncerrando] = useState(false)
+	const [resultadoAberto, setResultadoAberto] = useState(false)
 
 	useEffect(() => {
 		const dialog = painelRef.current!
@@ -129,6 +144,8 @@ export function DetalheSprint({
 		capacidades.alocar &&
 		situacao !== 'encerrada' &&
 		sprintsDisponiveis.some((item) => item.id === sprint.id)
+	const podeRetirar = capacidades.retirar && situacao !== 'encerrada'
+	const podeEncerrar = capacidades.encerrar && situacao === 'em-andamento'
 	const efetivo = detalhe ? periodoEfetivo(detalhe) : null
 
 	function aoIniciada(atualizada: SprintDetalhe) {
@@ -146,6 +163,43 @@ export function DetalheSprint({
 	function aoAlocada(atualizada: SprintDetalhe) {
 		setDetalhe(atualizada)
 		onAtualizada(atualizada)
+	}
+
+	function aoRetirada(atualizada: SprintDetalhe) {
+		setRetirando(null)
+		setDetalhe(atualizada)
+		onAtualizada(atualizada)
+		toast.success('Atividade retirada da sprint.', {
+			toasterId: 'atividades-sprints',
+		})
+		window.requestAnimationFrame(() =>
+			atividadesRef.current?.focus({ preventScroll: true }),
+		)
+	}
+
+	function aoEncerrada(resultado: ResultadoSprint) {
+		setEncerrando(false)
+		setResultadoAberto(true)
+		toast.success(`Sprint encerrada: ${resultado.sprint.nome}.`, {
+			toasterId: 'atividades-sprints',
+		})
+		if (detalhe) {
+			const encerrada: SprintDetalhe = {
+				...detalhe,
+				situacao: resultado.sprint.situacao,
+				fimEfetivo: resultado.sprint.fimEfetivo ?? detalhe.fimEfetivo,
+			}
+			setDetalhe(encerrada)
+			onAtualizada(encerrada)
+		}
+		// As pendências saíram para o destino escolhido; recarrega em segundo
+		// plano para a lista refletir as alocações vigentes.
+		void sprintsService
+			.obterSprint(sprint.id)
+			.then((atualizada) => setDetalhe(atualizada))
+			.catch(() => {
+				// A Sprint já aparece como encerrada mesmo sem a releitura.
+			})
 	}
 
 	return (
@@ -344,8 +398,9 @@ export function DetalheSprint({
 						{detalhe.situacao === 'em-andamento' && (
 							<p className="mt-6 rounded-md border border-state-info bg-state-info-bg px-4 py-3 text-sm text-state-info">
 								Sprint em andamento: esta tela permite consultar
-								os dados e alocar atividades. O encerramento é
-								feito no fluxo próprio de encerramento.
+								os dados, alocar e retirar atividades. O
+								encerramento grava o resultado histórico e
+								define o destino das pendências.
 							</p>
 						)}
 
@@ -354,7 +409,9 @@ export function DetalheSprint({
 							className="mt-6"
 						>
 							<h3
+								ref={atividadesRef}
 								id="detalhe-sprint-atividades"
+								tabIndex={-1}
 								className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-mute"
 							>
 								<Users size={14} aria-hidden="true" />
@@ -411,6 +468,28 @@ export function DetalheSprint({
 															)
 														: 'sem prazo'}
 												</p>
+												{podeRetirar &&
+													atividade.estado !==
+														'concluida' && (
+														<div className="mt-2 flex justify-end">
+															<button
+																type="button"
+																onClick={() =>
+																	setRetirando(
+																		atividade,
+																	)
+																}
+																aria-label={`Retirar ${atividade.titulo} da sprint`}
+																className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-hairline bg-canvas px-3 text-sm font-semibold text-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red"
+															>
+																<Undo2
+																	size={16}
+																	aria-hidden="true"
+																/>{' '}
+																Retirar
+															</button>
+														</div>
+													)}
 											</li>
 										))}
 									</ul>
@@ -421,11 +500,13 @@ export function DetalheSprint({
 						{!podeEditar &&
 							!podeIniciar &&
 							!podeAlocar &&
+							!podeRetirar &&
+							!podeEncerrar &&
 							detalhe.situacao !== 'encerrada' && (
 								<p className="mt-6 rounded-md border border-state-info bg-state-info-bg px-4 py-3 text-sm text-state-info">
 									Seu perfil pode consultar esta sprint, mas
-									não pode editá-la, iniciá-la ou alocar
-									atividades.
+									não pode editar, iniciar, alocar, retirar ou
+									encerrar.
 								</p>
 							)}
 
@@ -450,6 +531,16 @@ export function DetalheSprint({
 					>
 						Fechar
 					</button>
+					{detalhe && (
+						<button
+							type="button"
+							onClick={() => setResultadoAberto(true)}
+							className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-hairline bg-canvas px-4 text-sm font-semibold text-ink hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red"
+						>
+							<ClipboardList size={16} aria-hidden="true" /> Ver
+							resultado
+						</button>
+					)}
 					{podeEditar && detalhe && (
 						<button
 							type="button"
@@ -467,6 +558,16 @@ export function DetalheSprint({
 						>
 							<UserPlus size={16} aria-hidden="true" /> Alocar
 							atividade
+						</button>
+					)}
+					{podeEncerrar && detalhe && (
+						<button
+							type="button"
+							onClick={() => setEncerrando(true)}
+							className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-red px-4 text-sm font-semibold text-white hover:bg-red-pressed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red"
+						>
+							<Flag size={16} aria-hidden="true" /> Encerrar
+							sprint
 						</button>
 					)}
 					{podeIniciar && detalhe && (
@@ -495,6 +596,33 @@ export function DetalheSprint({
 					subsistemas={subsistemas}
 					onClose={() => setAlocando(false)}
 					onAlocada={aoAlocada}
+				/>
+			)}
+
+			{retirando && detalhe && (
+				<RetirarAtividadeDialog
+					sprint={detalhe}
+					atividade={retirando}
+					sprints={sprints}
+					onClose={() => setRetirando(null)}
+					onRetirada={aoRetirada}
+				/>
+			)}
+
+			{encerrando && detalhe && (
+				<EncerrarSprintDialog
+					sprint={detalhe}
+					sprints={sprints}
+					onClose={() => setEncerrando(false)}
+					onEncerrada={aoEncerrada}
+				/>
+			)}
+
+			{resultadoAberto && detalhe && (
+				<ResultadoSprintDialog
+					sprint={detalhe}
+					sprints={sprints}
+					onClose={() => setResultadoAberto(false)}
 				/>
 			)}
 		</dialog>
