@@ -19,6 +19,7 @@ import { DEMO_SESSION_KEY } from '../demoStorage.ts'
 import { DEMO_BACKLOG_CHANGED } from './backlog.ts'
 import { DEMO_QUADRO_CHANGED } from './quadro.ts'
 import { apiSprintsService } from './apiSprints.ts'
+import { DEMO_INDICACOES_CHANGED } from './indicacoes.ts'
 
 export const DEMO_SPRINTS_CHANGED = 'proco.demo.atividades.sprints.changed'
 
@@ -98,6 +99,7 @@ const demoSprintsService: SprintsService = {
 			entrada,
 		)
 		window.dispatchEvent(new Event(DEMO_SPRINTS_CHANGED))
+		window.dispatchEvent(new Event(DEMO_INDICACOES_CHANGED))
 		return sprint
 	},
 	async editarSprint(
@@ -111,6 +113,7 @@ const demoSprintsService: SprintsService = {
 			alteracoes,
 		)
 		window.dispatchEvent(new Event(DEMO_SPRINTS_CHANGED))
+		window.dispatchEvent(new Event(DEMO_INDICACOES_CHANGED))
 		return sprint
 	},
 	async iniciarSprint(
@@ -125,6 +128,7 @@ const demoSprintsService: SprintsService = {
 		)
 		// A Sprint em andamento define o contexto do Quadro.
 		window.dispatchEvent(new Event(DEMO_SPRINTS_CHANGED))
+		window.dispatchEvent(new Event(DEMO_INDICACOES_CHANGED))
 		window.dispatchEvent(new Event(DEMO_QUADRO_CHANGED))
 		return sprint
 	},
@@ -140,6 +144,7 @@ const demoSprintsService: SprintsService = {
 		)
 		// Alocar tira a Atividade do Backlog e a coloca no Quadro.
 		window.dispatchEvent(new Event(DEMO_SPRINTS_CHANGED))
+		window.dispatchEvent(new Event(DEMO_INDICACOES_CHANGED))
 		window.dispatchEvent(new Event(DEMO_BACKLOG_CHANGED))
 		window.dispatchEvent(new Event(DEMO_QUADRO_CHANGED))
 		return sprint
@@ -162,6 +167,7 @@ const demoSprintsService: SprintsService = {
 		)
 		// Retirar move a Atividade para o Backlog ou para outra Sprint.
 		window.dispatchEvent(new Event(DEMO_SPRINTS_CHANGED))
+		window.dispatchEvent(new Event(DEMO_INDICACOES_CHANGED))
 		window.dispatchEvent(new Event(DEMO_BACKLOG_CHANGED))
 		window.dispatchEvent(new Event(DEMO_QUADRO_CHANGED))
 		return sprint
@@ -178,6 +184,7 @@ const demoSprintsService: SprintsService = {
 		)
 		// Encerrar grava o resultado e move todas as pendências de destino.
 		window.dispatchEvent(new Event(DEMO_SPRINTS_CHANGED))
+		window.dispatchEvent(new Event(DEMO_INDICACOES_CHANGED))
 		window.dispatchEvent(new Event(DEMO_BACKLOG_CHANGED))
 		window.dispatchEvent(new Event(DEMO_QUADRO_CHANGED))
 		return resultado
@@ -195,6 +202,7 @@ const demoSprintsService: SprintsService = {
 		window.dispatchEvent(new Event(DEMO_BACKLOG_CHANGED))
 		window.dispatchEvent(new Event(DEMO_QUADRO_CHANGED))
 		window.dispatchEvent(new Event(DEMO_SPRINTS_CHANGED))
+		window.dispatchEvent(new Event(DEMO_INDICACOES_CHANGED))
 	},
 }
 

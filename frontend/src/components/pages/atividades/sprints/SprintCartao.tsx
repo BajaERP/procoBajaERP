@@ -1,5 +1,10 @@
 import { CalendarClock, CalendarDays, Users } from 'lucide-react'
-import type { OpcaoSprint } from '../../../../services/atividades/tipos'
+import type {
+	Indicacao,
+	OpcaoSprint,
+} from '../../../../services/atividades/tipos'
+import { IndicacaoSinais } from '../indicacoes/IndicacaoSinais'
+import { indicacoesDaSprint } from '../indicacoes/utils'
 import {
 	classeSituacaoSprint,
 	periodoEfetivo,
@@ -10,12 +15,15 @@ import {
 
 export function SprintCartao({
 	sprint,
+	indicacoes = [],
 	onAbrir,
 }: {
 	sprint: OpcaoSprint
+	indicacoes?: readonly Indicacao[]
 	onAbrir: (sprint: OpcaoSprint) => void
 }) {
 	const efetivo = periodoEfetivo(sprint)
+	const daSprint = indicacoesDaSprint(indicacoes, sprint.id)
 
 	return (
 		<li>
@@ -34,6 +42,7 @@ export function SprintCartao({
 						{rotuloSituacaoSprint(sprint.situacao)}
 					</span>
 				</span>
+				<IndicacaoSinais indicacoes={daSprint} />
 				<span className="flex flex-col gap-1 text-xs">
 					<span className="flex min-w-0 items-start gap-1.5 text-mute">
 						<CalendarDays

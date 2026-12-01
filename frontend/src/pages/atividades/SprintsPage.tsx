@@ -7,8 +7,14 @@ import {
 	registrarAtorSprints,
 	sprintsService,
 } from '../../services/atividades/sprints'
+import {
+	DEMO_INDICACOES_CHANGED,
+	indicacoesService,
+	registrarAtorIndicacoes,
+} from '../../services/atividades/indicacoes'
 import type {
 	FiltrosSprints,
+	Indicacao,
 	OpcaoResumo,
 	OpcaoSprint,
 	OpcoesSprints,
@@ -61,17 +67,18 @@ export default function SprintsPage() {
 	const [detalhe, setDetalhe] = useState<ResumoSprint | null>(null)
 	const [formulario, setFormulario] = useState<Formulario | null>(null)
 	const [subsistemas, setSubsistemas] = useState<OpcaoResumo[]>([])
+	const [indicacoes, setIndicacoes] = useState<Indicacao[]>([])
 
 	useEffect(() => {
-		registrarAtorSprints(
-			user
-				? {
-						id: user.id,
-						perfil: user.role,
-						subsistemaId: user.subsistemaId,
-					}
-				: null,
-		)
+		const ator = user
+			? {
+					id: user.id,
+					perfil: user.role,
+					subsistemaId: user.subsistemaId,
+				}
+			: null
+		registrarAtorSprints(ator)
+		registrarAtorIndicacoes(ator)
 	}, [user?.id, user?.role, user?.subsistemaId])
 
 	useEffect(() => {
@@ -153,6 +160,34 @@ export default function SprintsPage() {
 			ativo = false
 		}
 	}, [user?.id, dataRevision, tentativaOpcoes])
+
+	// Consulta única para os badges de todos os cards de Sprint.
+	useEffect(() => {
+		let ativo = true
+		const carregar = () => {
+			indicacoesService
+				.listarIndicacoes({})
+				.then((lista) => {
+					if (ativo) setIndicacoes(lista)
+				})
+				.catch(() => {
+					if (ativo) setIndicacoes([])
+				})
+		}
+		carregar()
+		window.addEventListener(DEMO_INDICACOES_CHANGED, carregar)
+		return () => {
+			ativo = false
+			window.removeEventListener(DEMO_INDICACOES_CHANGED, carregar)
+		}
+	}, [
+		user?.id,
+		user?.role,
+		user?.subsistemaId,
+		dataRevision,
+		revisao,
+		tentativaLista,
+	])
 
 	const opcoes = opcoesState.status === 'ready' ? opcoesState.data : null
 	const capacidades = opcoes?.capacidades
@@ -257,6 +292,7 @@ export default function SprintsPage() {
 						) : (
 							<SprintsGrupos
 								sprints={sprints}
+								indicacoes={indicacoes}
 								onAbrir={(sprint) =>
 									setDetalhe({
 										id: sprint.id,

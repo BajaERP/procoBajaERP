@@ -2,20 +2,26 @@ import { CalendarDays, Users } from 'lucide-react'
 import { formatarData } from '../../../../services/atividades/datas'
 import type {
 	AtividadeNoQuadro,
+	Indicacao,
 	OpcaoResumo,
 } from '../../../../services/atividades/tipos'
+import { IndicacaoSinais } from '../indicacoes/IndicacaoSinais'
+import { indicacoesDaAtividade } from '../indicacoes/utils'
 import { nomesResponsaveis, nomesSubsistemas } from './utils'
 
 export function QuadroCartao({
 	atividade,
 	subsistemas,
+	indicacoes = [],
 	onAbrir,
 }: {
 	atividade: AtividadeNoQuadro
 	subsistemas: OpcaoResumo[]
+	indicacoes?: readonly Indicacao[]
 	onAbrir: (atividade: AtividadeNoQuadro) => void
 }) {
 	const sprintEncerrada = atividade.sprint?.situacao === 'encerrada'
+	const daAtividade = indicacoesDaAtividade(indicacoes, atividade.id)
 
 	return (
 		<li>
@@ -27,6 +33,7 @@ export function QuadroCartao({
 				<span className="break-words text-sm font-semibold text-ink">
 					{atividade.titulo}
 				</span>
+				<IndicacaoSinais indicacoes={daAtividade} />
 				{(atividade.subsistemaIds.length > 1 || sprintEncerrada) && (
 					<span className="flex flex-wrap items-center gap-1.5">
 						{atividade.subsistemaIds.length > 1 && (

@@ -11,6 +11,7 @@ import { DEMO_MODE } from '../demoMode.ts'
 import { DEMO_SESSION_KEY } from '../demoStorage.ts'
 import { DEMO_BACKLOG_CHANGED } from './backlog.ts'
 import { apiQuadroService } from './apiQuadro.ts'
+import { DEMO_INDICACOES_CHANGED } from './indicacoes.ts'
 
 export const DEMO_QUADRO_CHANGED = 'proco.demo.atividades.quadro.changed'
 
@@ -99,6 +100,7 @@ const demoQuadroService: QuadroService = {
 		// precisa saber que a Atividade mudou.
 		window.dispatchEvent(new Event(DEMO_QUADRO_CHANGED))
 		window.dispatchEvent(new Event(DEMO_BACKLOG_CHANGED))
+		window.dispatchEvent(new Event(DEMO_INDICACOES_CHANGED))
 		return atividade
 	},
 	async simularFalhaNaProximaConsulta() {
@@ -109,6 +111,7 @@ const demoQuadroService: QuadroService = {
 		window.dispatchEvent(new Event(DEMO_DATA_CHANGED))
 		window.dispatchEvent(new Event(DEMO_BACKLOG_CHANGED))
 		window.dispatchEvent(new Event(DEMO_QUADRO_CHANGED))
+		window.dispatchEvent(new Event(DEMO_INDICACOES_CHANGED))
 	},
 }
 

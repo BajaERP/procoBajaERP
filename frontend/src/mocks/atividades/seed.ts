@@ -575,8 +575,10 @@ function atividadesDoQuadro(fonte: FonteEquipeBacklog): AtividadeArmazenada[] {
 		{
 			id: 'atv-quadro-telemetria',
 			titulo: 'Instalar telemetria no protótipo',
+			descricao:
+				'Alocada na Sprint, perdeu o último responsável ativo e precisa ser reatribuída.',
 			subsistemaIds: subsistemas('eletrica'),
-			responsavelIds: responsaveis('gabriel'),
+			responsavelIds: [],
 			prazo: '2026-12-08',
 			estimativa: 5,
 			arquivada: false,

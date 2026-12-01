@@ -410,8 +410,9 @@ export function podeArquivarAtividade(
 	return podeEditarAtividade(ator, atividade)
 }
 
-/** Duração sugerida de uma Sprint em dias inclusivos: fim = início + 14. */
-export const DURACAO_SUGERIDA_DIAS = 15
+// Aritmética de datas puras vive em `datas.ts`; reexportada para não quebrar
+// os consumidores históricos de `regras.ts`.
+export { DURACAO_SUGERIDA_DIAS, fimSugerido, somarDiasIso } from './datas.ts'
 
 export const NOME_SPRINT_MAXIMO = 80
 
@@ -423,22 +424,6 @@ export const CAPACIDADES_SPRINTS_NENHUMA: CapacidadesSprints = {
 	alocar: false,
 	retirar: false,
 	encerrar: false,
-}
-
-/**
- * Soma dias a uma data ISO `aaaa-mm-dd` em UTC, sem depender do fuso local.
- * Datas inválidas devolvem string vazia para o chamador tratar como ausente.
- */
-export function somarDiasIso(valor: string, dias: number): string {
-	if (!dataIsoValida(valor)) return ''
-	const [ano, mes, dia] = valor.split('-').map(Number)
-	const data = new Date(Date.UTC(ano, mes - 1, dia + dias))
-	return data.toISOString().slice(0, 10)
-}
-
-/** Fim sugerido para o início informado, com a duração de 15 dias inclusivos. */
-export function fimSugerido(inicio: string): string {
-	return somarDiasIso(inicio, DURACAO_SUGERIDA_DIAS - 1)
 }
 
 /**

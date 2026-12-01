@@ -22,7 +22,10 @@ import {
 	validarAtividade,
 	validarPeriodoSprint,
 } from '../../services/atividades/regras.ts'
-import { ROTULOS_ESTADO } from '../../services/atividades/tipos.ts'
+import {
+	ROTULOS_ESTADO,
+	TIPOS_INDICACAO,
+} from '../../services/atividades/tipos.ts'
 import type {
 	AlteracaoAtividade,
 	AlteracaoSprint,
@@ -41,13 +44,16 @@ import type {
 	EstadoAtividade,
 	EscopoOpcoes,
 	FiltrosBacklog,
+	FiltrosIndicacoes,
 	FiltrosQuadro,
 	FiltrosSprints,
+	Indicacao,
 	ItemResultadoSprint,
 	NovaAtividade,
 	NovaSprint,
 	OpcaoSprint,
 	OpcoesBacklog,
+	OpcoesIndicacoes,
 	OpcoesQuadro,
 	Prioridade,
 	OpcoesSprints,
@@ -58,7 +64,13 @@ import type {
 	ResultadoSprint,
 	SituacaoSprint,
 	SprintDetalhe,
+	TipoIndicacao,
 } from '../../services/atividades/tipos.ts'
+import {
+	calcularIndicacoes,
+	ordenarIndicacoes,
+} from '../../services/atividades/indicacoesRegras.ts'
+import { hojeEmSaoPaulo } from '../../services/atividades/datas.ts'
 import {
 	pessoaDaFonte,
 	escopoConsulta,
@@ -153,6 +165,11 @@ export interface BacklogStore {
 		entrada: EntradaEncerramentoSprint,
 	): ResultadoSprint
 	obterResultado(ator: AtorBacklog | null, sprintId: string): ResultadoSprint
+	opcoesIndicacoes(ator: AtorBacklog | null): OpcoesIndicacoes
+	listarIndicacoes(
+		ator: AtorBacklog | null,
+		filtros: FiltrosIndicacoes,
+	): Indicacao[]
 	simularFalhaNaProximaConsulta(): void
 	restaurar(): void
 }
@@ -214,7 +231,9 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 	let dados = semear()
 	let falharNaProximaConsulta = false
 
-	const agora = () => (opcoes.agora ?? (() => new Date()))().toISOString()
+	const dataAgora = () => (opcoes.agora ?? (() => new Date()))()
+	const agora = () => dataAgora().toISOString()
+	const hoje = () => hojeEmSaoPaulo(dataAgora())
 
 	function exigirAtor(ator: AtorBacklog | null): AtorBacklog {
 		if (!ator)
@@ -382,6 +401,66 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 			.filter((atividade) =>
 				atividadeVisivelPara(atividade, ator, ativos),
 			)
+	}
+
+	/** Indicações derivadas do estado compartilhado e do escopo visível. */
+	function indicacoesPara(
+		ator: AtorBacklog,
+		atividades: readonly Atividade[],
+	): Indicacao[] {
+		const sprintsVisiveis =
+			ator.perfil === 'capitao' || ator.perfil === 'gestor'
+				? dados.sprints
+				: dados.sprints.filter((sprint) =>
+						atividades.some(
+							(atividade) =>
+								!atividade.arquivada &&
+								atividade.sprint?.id === sprint.id,
+						),
+					)
+		return ordenarIndicacoes(
+			calcularIndicacoes({
+				atividades,
+				sprints: sprintsVisiveis,
+				alocacoes: dados.alocacoes,
+				hoje: hoje(),
+			}),
+		)
+	}
+
+	/**
+	 * Filtros por Atividade são aplicados depois do cálculo: indicação sem
+	 * Atividade (data final da Sprint) só aparece nos filtros de tipo/Sprint.
+	 */
+	function filtrarIndicacoes(
+		indicacoes: readonly Indicacao[],
+		atividades: readonly Atividade[],
+		filtros: FiltrosIndicacoes,
+	): Indicacao[] {
+		const porId = new Map(
+			atividades.map((atividade) => [atividade.id, atividade]),
+		)
+		return indicacoes.filter((indicacao) => {
+			if (filtros.tipo && indicacao.tipo !== filtros.tipo) return false
+			if (filtros.sprintId && indicacao.sprintId !== filtros.sprintId)
+				return false
+			const atividade = indicacao.atividadeId
+				? (porId.get(indicacao.atividadeId) ?? null)
+				: null
+			if (
+				filtros.subsistemaId &&
+				!atividade?.subsistemaIds.includes(filtros.subsistemaId)
+			)
+				return false
+			if (
+				filtros.responsavelId &&
+				!atividade?.responsaveis.some(
+					(pessoa) => pessoa.id === filtros.responsavelId,
+				)
+			)
+				return false
+			return true
+		})
 	}
 
 	function resumoDaSprint(
@@ -1435,6 +1514,35 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				encontrarSprint(sprintId),
 				atual,
 				opcoes.fonteEquipe(),
+			)
+		},
+		opcoesIndicacoes(ator) {
+			const atual = exigirAtor(ator)
+			const fonte = opcoes.fonteEquipe()
+			const indicacoes = indicacoesPara(
+				atual,
+				atividadesVisiveis(atual, fonte),
+			)
+			const porTipo = Object.fromEntries(
+				TIPOS_INDICACAO.map((tipo) => [tipo, 0]),
+			) as Record<TipoIndicacao, number>
+			for (const indicacao of indicacoes) porTipo[indicacao.tipo] += 1
+			return { total: indicacoes.length, porTipo }
+		},
+		listarIndicacoes(ator, filtros) {
+			const atual = exigirAtor(ator)
+			if (falharNaProximaConsulta) {
+				falharNaProximaConsulta = false
+				throw new Error(
+					'Não foi possível carregar as indicações demonstrativas.',
+				)
+			}
+			const fonte = opcoes.fonteEquipe()
+			const atividades = atividadesVisiveis(atual, fonte)
+			return filtrarIndicacoes(
+				indicacoesPara(atual, atividades),
+				atividades,
+				filtros,
 			)
 		},
 		simularFalhaNaProximaConsulta() {

@@ -2,6 +2,7 @@ import {
 	ESTADOS_ATIVIDADE,
 	ROTULOS_ESTADO,
 	type AtividadeNoQuadro,
+	type Indicacao,
 	type OpcaoResumo,
 } from '../../../../services/atividades/tipos'
 import { QuadroCartao } from './QuadroCartao'
@@ -10,10 +11,12 @@ import { faixaEstado } from './utils'
 export function QuadroColunas({
 	atividades,
 	subsistemas,
+	indicacoes = [],
 	onAbrir,
 }: {
 	atividades: AtividadeNoQuadro[]
 	subsistemas: OpcaoResumo[]
+	indicacoes?: readonly Indicacao[]
 	onAbrir: (atividade: AtividadeNoQuadro) => void
 }) {
 	return (
@@ -69,6 +72,7 @@ export function QuadroColunas({
 											key={atividade.id}
 											atividade={atividade}
 											subsistemas={subsistemas}
+											indicacoes={indicacoes}
 											onAbrir={onAbrir}
 										/>
 									))
