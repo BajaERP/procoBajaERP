@@ -118,10 +118,7 @@ public class AtividadeService {
                 .sorted(MapeadoresAtividades.POR_NOME_USUARIO)
                 .map(ResponsavelResumo::de)
                 .toList();
-        List<SprintResumo> sprintsOrdenadas = MapeadoresAtividades
-                .ordenarSprints(sprints.findAllByOrderByInicioAscIdAsc()).stream()
-                .map(SprintResumo::de)
-                .toList();
+        List<SprintResumo> sprintsOrdenadas = sprintsSelecionaveis(ator);
         return new OpcoesAtividadesResposta(
                 new CapacidadesModuloResposta(
                         PoliticaAtividades.podeCriarAtividade(ator),
@@ -257,7 +254,7 @@ public class AtividadeService {
 
     public AtividadeDetalheResposta editar(Long atorId, Long id, EditarAtividadeRequisicao dados) {
         Usuario ator = equipe.buscarUsuarioCompleto(atorId);
-        Atividade atividade = buscarVisivel(ator, id);
+        Atividade atividade = travarVisivel(ator, id);
         exigirPermissaoEdicaoPlanejamento(ator, atividade);
         if (atividade.isArquivada()) {
             throw new ConflitoException("Esta Atividade está arquivada e não pode ser editada.");
@@ -307,7 +304,7 @@ public class AtividadeService {
 
     public AtividadeDetalheResposta arquivar(Long atorId, Long id, ArquivarAtividadeRequisicao dados) {
         Usuario ator = equipe.buscarUsuarioCompleto(atorId);
-        Atividade atividade = buscarVisivel(ator, id);
+        Atividade atividade = travarVisivel(ator, id);
         List<AlocacaoSprint> passagens = alocacoes.listarPorAtividade(atividade.getId());
         AlocacaoSprint alocacaoAberta = passagens.stream().filter(AlocacaoSprint::isAberta).findFirst().orElse(null);
 
@@ -332,6 +329,35 @@ public class AtividadeService {
         }
         atividade.arquivar(ator, motivo, agora);
         return detalhe(ator, atividade, passagens);
+    }
+
+    private List<SprintResumo> sprintsSelecionaveis(Usuario ator) {
+        if (PoliticaAtividades.podeGerenciarSprints(ator)) {
+            return MapeadoresAtividades.ordenarSprints(sprints.findAllByOrderByInicioAscIdAsc()).stream()
+                    .map(SprintResumo::de)
+                    .toList();
+        }
+        List<Long> idsVisiveis = atividades.listarCompletas().stream()
+                .filter(a -> PoliticaAtividades.podeVer(ator, a))
+                .map(Atividade::getId)
+                .toList();
+        if (idsVisiveis.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Sprint> unicas = new LinkedHashMap<>();
+        for (AlocacaoSprint passagem : alocacoes.listarPorAtividades(idsVisiveis)) {
+            Sprint sprint = passagem.getSprint();
+            unicas.putIfAbsent(sprint.getId(), sprint);
+        }
+        return MapeadoresAtividades.ordenarSprints(new ArrayList<>(unicas.values())).stream()
+                .map(SprintResumo::de)
+                .toList();
+    }
+
+    /** Trava a linha antes de ler, para serializar edições, arquivamento e alocações concorrentes. */
+    private Atividade travarVisivel(Usuario ator, Long id) {
+        atividades.travar(id).orElseThrow(() -> new NaoEncontradoException("Atividade não encontrada."));
+        return buscarVisivel(ator, id);
     }
 
     private Atividade buscarVisivel(Usuario ator, Long id) {
