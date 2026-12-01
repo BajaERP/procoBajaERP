@@ -448,3 +448,75 @@ export interface SprintsService {
 	simularFalhaNaProximaConsulta?(): void | Promise<void>
 	restaurarDadosDemo?(): void | Promise<void>
 }
+
+/** Indicações de andamento e prazo do módulo de Atividades e Sprints. */
+export type TipoIndicacao =
+	| 'pouco-progresso'
+	| 'atraso'
+	| 'data-final'
+	| 'transferida'
+	| 'sem-responsavel'
+
+export const TIPOS_INDICACAO: readonly TipoIndicacao[] = [
+	'pouco-progresso',
+	'atraso',
+	'data-final',
+	'transferida',
+	'sem-responsavel',
+]
+
+export const ROTULOS_TIPO_INDICACAO: Record<TipoIndicacao, string> = {
+	'pouco-progresso': 'Pouco progresso',
+	atraso: 'Atraso',
+	'data-final': 'Data final',
+	transferida: 'Transferida',
+	'sem-responsavel': 'Sem responsável ativo',
+}
+
+/** 'atraso' é o mais grave; 'informativa' apenas contextualiza. */
+export type GravidadeIndicacao = 'atencao' | 'atraso' | 'informativa'
+
+/** Onde a indicação é resolvida na navegação. */
+export type ContextoIndicacao = 'quadro' | 'atividade' | 'sprint'
+
+/**
+ * Indicação derivada das regras de andamento e prazo. O `id` é estável para
+ * que a interface reconciliar a lista sem perder a posição; `titulo` é o
+ * rótulo curto do assunto (Atividade ou Sprint) usado na ordenação.
+ */
+export interface Indicacao {
+	id: string
+	tipo: TipoIndicacao
+	gravidade: GravidadeIndicacao
+	contexto: ContextoIndicacao
+	/** Mensagem pronta em pt-BR. */
+	mensagem: string
+	titulo?: string
+	atividadeId?: string
+	sprintId?: string
+	/** Sprint de origem de uma transferência entre Sprints. */
+	origem?: string
+	/** Destino da transferência: nome da Sprint. */
+	destino?: string
+	prazo?: string | null
+}
+
+export interface FiltrosIndicacoes {
+	tipo?: TipoIndicacao
+	sprintId?: string
+	subsistemaId?: string
+	responsavelId?: string
+}
+
+/** Contagens das indicações visíveis ao perfil, para abas e resumos. */
+export interface OpcoesIndicacoes {
+	total: number
+	porTipo: Record<TipoIndicacao, number>
+}
+
+export interface IndicacoesService {
+	opcoesIndicacoes(): Promise<OpcoesIndicacoes>
+	listarIndicacoes(filtros: FiltrosIndicacoes): Promise<Indicacao[]>
+	simularFalhaNaProximaConsulta?(): void | Promise<void>
+	restaurarDadosDemo?(): void | Promise<void>
+}

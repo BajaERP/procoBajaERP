@@ -9,6 +9,7 @@ import { DEMO_DATA_CHANGED } from '../equipe.ts'
 import { DEMO_MODE } from '../demoMode.ts'
 import { DEMO_SESSION_KEY } from '../demoStorage.ts'
 import { apiBacklogService } from './apiBacklog.ts'
+import { DEMO_INDICACOES_CHANGED } from './indicacoes.ts'
 
 export const DEMO_BACKLOG_CHANGED = 'proco.demo.atividades.backlog.changed'
 
@@ -96,6 +97,7 @@ const demoBacklogService: BacklogService = {
 		await latencia()
 		const atividade = (await mockStore()).criar(await atorDemo(), entrada)
 		window.dispatchEvent(new Event(DEMO_BACKLOG_CHANGED))
+		window.dispatchEvent(new Event(DEMO_INDICACOES_CHANGED))
 		return atividade
 	},
 	async editar(value: string, alteracoes): Promise<Atividade> {
@@ -106,12 +108,14 @@ const demoBacklogService: BacklogService = {
 			alteracoes,
 		)
 		window.dispatchEvent(new Event(DEMO_BACKLOG_CHANGED))
+		window.dispatchEvent(new Event(DEMO_INDICACOES_CHANGED))
 		return atividade
 	},
 	async arquivar(value: string, motivo: string) {
 		await latencia()
 		;(await mockStore()).arquivar(await atorDemo(), value, motivo)
 		window.dispatchEvent(new Event(DEMO_BACKLOG_CHANGED))
+		window.dispatchEvent(new Event(DEMO_INDICACOES_CHANGED))
 	},
 	async simularFalhaNaProximaConsulta() {
 		;(await mockStore()).simularFalhaNaProximaConsulta()
@@ -122,6 +126,7 @@ const demoBacklogService: BacklogService = {
 		// que recarregam os dados derivados da equipe.
 		window.dispatchEvent(new Event(DEMO_DATA_CHANGED))
 		window.dispatchEvent(new Event(DEMO_BACKLOG_CHANGED))
+		window.dispatchEvent(new Event(DEMO_INDICACOES_CHANGED))
 	},
 }
 
