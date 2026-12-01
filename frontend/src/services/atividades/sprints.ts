@@ -2,10 +2,14 @@ import type {
 	AlteracaoSprint,
 	AtorBacklog,
 	ConfirmacaoSprint,
+	EntradaEncerramentoSprint,
+	EntradaRetiradaSprint,
 	FiltrosSprints,
 	NovaSprint,
 	OpcaoSprint,
 	OpcoesSprints,
+	PendenciaSprint,
+	ResultadoSprint,
 	SprintDetalhe,
 	SprintsService,
 } from './tipos.ts'
@@ -139,6 +143,48 @@ const demoSprintsService: SprintsService = {
 		window.dispatchEvent(new Event(DEMO_BACKLOG_CHANGED))
 		window.dispatchEvent(new Event(DEMO_QUADRO_CHANGED))
 		return sprint
+	},
+	async listarPendencias(sprintId: string): Promise<PendenciaSprint[]> {
+		await latencia()
+		return (await mockStore()).listarPendencias(await atorDemo(), sprintId)
+	},
+	async retirarAtividade(
+		sprintId: string,
+		atividadeId: string,
+		entrada: EntradaRetiradaSprint,
+	): Promise<SprintDetalhe> {
+		await latencia()
+		const sprint = (await mockStore()).retirarAtividade(
+			await atorDemo(),
+			sprintId,
+			atividadeId,
+			entrada,
+		)
+		// Retirar move a Atividade para o Backlog ou para outra Sprint.
+		window.dispatchEvent(new Event(DEMO_SPRINTS_CHANGED))
+		window.dispatchEvent(new Event(DEMO_BACKLOG_CHANGED))
+		window.dispatchEvent(new Event(DEMO_QUADRO_CHANGED))
+		return sprint
+	},
+	async encerrarSprint(
+		sprintId: string,
+		entrada: EntradaEncerramentoSprint,
+	): Promise<ResultadoSprint> {
+		await latencia()
+		const resultado = (await mockStore()).encerrarSprint(
+			await atorDemo(),
+			sprintId,
+			entrada,
+		)
+		// Encerrar grava o resultado e move todas as pendências de destino.
+		window.dispatchEvent(new Event(DEMO_SPRINTS_CHANGED))
+		window.dispatchEvent(new Event(DEMO_BACKLOG_CHANGED))
+		window.dispatchEvent(new Event(DEMO_QUADRO_CHANGED))
+		return resultado
+	},
+	async obterResultado(sprintId: string): Promise<ResultadoSprint> {
+		await latencia()
+		return (await mockStore()).obterResultado(await atorDemo(), sprintId)
 	},
 	async simularFalhaNaProximaConsulta() {
 		;(await mockStore()).simularFalhaNaProximaConsulta()

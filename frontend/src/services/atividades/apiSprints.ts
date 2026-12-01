@@ -10,10 +10,19 @@ import type {
 	AlteracaoSprint,
 	CapacidadesSprints,
 	ConfirmacaoSprint,
+	DestinoPendencia,
+	EntradaEncerramentoSprint,
+	EntradaRetiradaSprint,
+	EstadoAtividade,
 	FiltrosSprints,
+	ItemResultadoSprint,
 	NovaSprint,
 	OpcaoSprint,
 	OpcoesSprints,
+	PassagemAlocacao,
+	PendenciaSprint,
+	ResultadoAlocacao,
+	ResultadoSprint,
 	SituacaoSprint,
 	SprintDetalhe,
 	SprintsService,
@@ -51,6 +60,111 @@ interface ApiOpcoesSprints {
 	disponiveis: ApiOpcaoSprint[]
 }
 
+type ApiDestinoPendencia =
+	{ tipo: 'backlog' } | { tipo: 'sprint'; sprintId: number | string }
+
+interface ApiPassagemAlocacao {
+	sprintId: number | string
+	sprintNome: string
+	inicioPlanejado: string
+	fimPlanejado: string
+	estadoNoMomento: EstadoAtividade
+	prazo?: string | null
+	motivo?: string | null
+	autorNome?: string | null
+	em: string
+	resultado?: ResultadoAlocacao | null
+}
+
+interface ApiItemResultadoSprint {
+	atividadeId: number | string
+	titulo: string
+	estadoAtual: EstadoAtividade
+	resultado?: ResultadoAlocacao | null
+	retirada?: {
+		motivo: string
+		autorNome: string
+		em: string
+		destino: ApiDestinoPendencia
+	} | null
+	passagens?: ApiPassagemAlocacao[]
+	prazo?: string | null
+	destino?: ApiDestinoPendencia | null
+}
+
+interface ApiResultadoSprint {
+	sprint: ApiSprint
+	itens?: ApiItemResultadoSprint[]
+}
+
+interface ApiPendenciaSprint {
+	atividade: ApiAtividadeQuadro
+}
+
+export function mapDestinoPendencia(
+	value: ApiDestinoPendencia,
+): DestinoPendencia {
+	return value.tipo === 'backlog'
+		? { tipo: 'backlog' }
+		: { tipo: 'sprint', sprintId: String(value.sprintId) }
+}
+
+function destinoParaApi(value: DestinoPendencia): ApiDestinoPendencia {
+	return value.tipo === 'backlog'
+		? { tipo: 'backlog' }
+		: { tipo: 'sprint', sprintId: id(value.sprintId) }
+}
+
+export function mapPassagemAlocacao(
+	value: ApiPassagemAlocacao,
+): PassagemAlocacao {
+	return {
+		sprintId: String(value.sprintId),
+		sprintNome: value.sprintNome,
+		inicioPlanejado: value.inicioPlanejado,
+		fimPlanejado: value.fimPlanejado,
+		estadoNoMomento: value.estadoNoMomento,
+		prazo: value.prazo ?? null,
+		motivo: value.motivo ?? null,
+		autorNome: value.autorNome ?? null,
+		em: value.em,
+		resultado: value.resultado ?? null,
+	}
+}
+
+export function mapItemResultadoSprint(
+	value: ApiItemResultadoSprint,
+): ItemResultadoSprint {
+	return {
+		atividadeId: String(value.atividadeId),
+		titulo: value.titulo,
+		estadoAtual: value.estadoAtual,
+		resultado: value.resultado ?? null,
+		retirada: value.retirada
+			? {
+					motivo: value.retirada.motivo,
+					autorNome: value.retirada.autorNome,
+					em: value.retirada.em,
+					destino: mapDestinoPendencia(value.retirada.destino),
+				}
+			: null,
+		passagens: (value.passagens ?? []).map(mapPassagemAlocacao),
+		prazo: value.prazo ?? null,
+		destino: value.destino ? mapDestinoPendencia(value.destino) : null,
+	}
+}
+
+export function mapResultadoSprint(value: ApiResultadoSprint): ResultadoSprint {
+	return {
+		sprint: mapSprint(value.sprint),
+		itens: (value.itens ?? []).map(mapItemResultadoSprint),
+	}
+}
+
+export function mapPendenciaSprint(value: ApiPendenciaSprint): PendenciaSprint {
+	return { atividade: mapAtividadeQuadro(value.atividade) }
+}
+
 export function mapOpcaoSprint(value: ApiOpcaoSprint): OpcaoSprint {
 	return {
 		...mapSprint(value),
@@ -82,7 +196,9 @@ function traduzirErro(error: unknown): never {
 
 // Os endpoints de Sprints ainda não foram publicados pelo backend. O adaptador
 // segue o contrato planejado da issue #169: escopo por perfil, capacidades do
-// planejamento e Alocação com recusa por requisitos. Endpoints provisórios:
+// planejamento, Alocação com recusa por requisitos, retirada com motivo e
+// destino e encerramento transacional com o resultado por Alocação. Endpoints
+// provisórios:
 //   GET  /api/atividades/sprints/opcoes
 //   GET  /api/atividades/sprints?situacao=&busca=
 //   GET  /api/atividades/sprints/{id}
@@ -90,6 +206,10 @@ function traduzirErro(error: unknown): never {
 //   PUT  /api/atividades/sprints/{id}
 //   POST /api/atividades/sprints/{id}/inicio      { confirmado }
 //   POST /api/atividades/sprints/{id}/alocacoes   { atividadeId }
+//   GET  /api/atividades/sprints/{id}/pendencias
+//   POST /api/atividades/sprints/{id}/retiradas   { atividadeId, motivo, destino }
+//   POST /api/atividades/sprints/{id}/encerramento { confirmado, destinos }
+//   GET  /api/atividades/sprints/{id}/resultado
 export const apiSprintsService: SprintsService = {
 	async opcoesSprints(): Promise<OpcoesSprints> {
 		try {
@@ -197,6 +317,76 @@ export const apiSprintsService: SprintsService = {
 						method: 'POST',
 						body: { atividadeId: id(atividadeId) },
 					},
+				),
+			)
+		} catch (error) {
+			traduzirErro(error)
+		}
+	},
+	async listarPendencias(sprintId: string): Promise<PendenciaSprint[]> {
+		try {
+			const response: ApiPendenciaSprint[] = await api.request(
+				`/api/atividades/sprints/${id(sprintId)}/pendencias`,
+			)
+			return response.map(mapPendenciaSprint)
+		} catch (error) {
+			traduzirErro(error)
+		}
+	},
+	async retirarAtividade(
+		sprintId: string,
+		atividadeId: string,
+		entrada: EntradaRetiradaSprint,
+	): Promise<SprintDetalhe> {
+		try {
+			return mapSprintDetalhe(
+				await api.request<ApiSprintDetalhe>(
+					`/api/atividades/sprints/${id(sprintId)}/retiradas`,
+					{
+						method: 'POST',
+						body: {
+							atividadeId: id(atividadeId),
+							motivo: entrada.motivo,
+							destino: destinoParaApi(entrada.destino),
+						},
+					},
+				),
+			)
+		} catch (error) {
+			traduzirErro(error)
+		}
+	},
+	async encerrarSprint(
+		sprintId: string,
+		entrada: EntradaEncerramentoSprint,
+	): Promise<ResultadoSprint> {
+		try {
+			const destinos = Object.fromEntries(
+				Object.entries(entrada.destinos).map(
+					([atividadeId, destino]) => [
+						id(atividadeId),
+						destinoParaApi(destino),
+					],
+				),
+			)
+			return mapResultadoSprint(
+				await api.request<ApiResultadoSprint>(
+					`/api/atividades/sprints/${id(sprintId)}/encerramento`,
+					{
+						method: 'POST',
+						body: { confirmado: entrada.confirmado, destinos },
+					},
+				),
+			)
+		} catch (error) {
+			traduzirErro(error)
+		}
+	},
+	async obterResultado(sprintId: string): Promise<ResultadoSprint> {
+		try {
+			return mapResultadoSprint(
+				await api.request<ApiResultadoSprint>(
+					`/api/atividades/sprints/${id(sprintId)}/resultado`,
 				),
 			)
 		} catch (error) {

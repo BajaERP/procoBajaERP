@@ -434,6 +434,17 @@ export interface SprintsService {
 		sprintId: string,
 		atividadeId: string,
 	): Promise<SprintDetalhe>
+	listarPendencias(sprintId: string): Promise<PendenciaSprint[]>
+	retirarAtividade(
+		sprintId: string,
+		atividadeId: string,
+		entrada: EntradaRetiradaSprint,
+	): Promise<SprintDetalhe>
+	encerrarSprint(
+		sprintId: string,
+		entrada: EntradaEncerramentoSprint,
+	): Promise<ResultadoSprint>
+	obterResultado(sprintId: string): Promise<ResultadoSprint>
 	simularFalhaNaProximaConsulta?(): void | Promise<void>
 	restaurarDadosDemo?(): void | Promise<void>
 }
