@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { LoaderCircle, X } from 'lucide-react'
-import { toast } from 'sonner'
 import { backlogService } from '../../../services/atividades/backlog'
 import {
 	ehErroConflito,
@@ -19,6 +18,7 @@ export function ArquivarAtividadeDialog({
 	onArquivado: () => void
 }) {
 	const dialogRef = useRef<HTMLDialogElement>(null)
+	const restaurarFoco = useRef(true)
 	const [motivo, setMotivo] = useState('')
 	const [erro, setErro] = useState<string | null>(null)
 	const [falha, setFalha] = useState<string | null>(null)
@@ -34,6 +34,7 @@ export function ArquivarAtividadeDialog({
 			dialog.close()
 			document.body.style.overflow = previousOverflow
 			if (
+				restaurarFoco.current &&
 				previousFocus instanceof HTMLElement &&
 				previousFocus.isConnected
 			)
@@ -55,9 +56,9 @@ export function ArquivarAtividadeDialog({
 		setFalha(null)
 		try {
 			await backlogService.arquivar(atividade.id, texto)
-			toast.success('Atividade arquivada. O histórico foi preservado.', {
-				toasterId: 'atividades-backlog',
-			})
+			// A página assume o foco depois do arquivamento, pois a linha de
+			// origem deixa de existir na listagem.
+			restaurarFoco.current = false
 			onArquivado()
 		} catch (error) {
 			if (ehErroValidacao(error)) {

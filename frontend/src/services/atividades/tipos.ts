@@ -111,5 +111,5 @@ export interface BacklogService {
 	editar(id: string, alteracoes: AlteracaoAtividade): Promise<Atividade>
 	arquivar(id: string, motivo: string): Promise<void>
 	simularFalhaNaProximaConsulta?(): void | Promise<void>
-	restaurarDadosDemo?(): Promise<void>
+	restaurarDadosDemo?(): void | Promise<void>
 }

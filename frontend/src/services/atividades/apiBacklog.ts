@@ -246,4 +246,7 @@ export const apiBacklogService: BacklogService = {
 			traduzirErro(error)
 		}
 	},
+	// A restauração é exclusiva da demonstração. Como os endpoints do Backlog
+	// ainda não foram publicados, o adaptador mantém a operação sem efeito.
+	async restaurarDadosDemo(): Promise<void> {},
 }

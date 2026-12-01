@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
+import { toast } from 'sonner'
 import { useAuth } from '../../contexts/AuthContext'
 import { DEMO_MODE } from '../../services/demoMode'
 import {
@@ -63,6 +64,8 @@ export default function BacklogPage() {
 		useState<CapacidadesAtividade | null>(null)
 	const [formulario, setFormulario] = useState<Formulario | null>(null)
 	const [arquivando, setArquivando] = useState<Atividade | null>(null)
+	const [focarTitulo, setFocarTitulo] = useState(false)
+	const tituloRef = useRef<HTMLHeadingElement>(null)
 
 	useEffect(() => {
 		registrarAtorBacklog(
@@ -145,6 +148,12 @@ export default function BacklogPage() {
 		}
 	}, [detalhe?.id, revisao, dataRevision])
 
+	useEffect(() => {
+		if (!focarTitulo) return
+		tituloRef.current?.focus({ preventScroll: true })
+		setFocarTitulo(false)
+	}, [focarTitulo])
+
 	const opcoes = opcoesState.status === 'ready' ? opcoesState.data : null
 	const capacidades = opcoes?.capacidades
 	const atividades =
@@ -172,6 +181,12 @@ export default function BacklogPage() {
 		setArquivando(null)
 		setDetalhe(null)
 		atualizarLista()
+		// A página assume o foco: a linha arquivada sai da listagem e o
+		// diálogo não tem mais um botão de origem para devolver o foco.
+		setFocarTitulo(true)
+		toast.success('Atividade arquivada. O histórico foi preservado.', {
+			toasterId: 'atividades-backlog',
+		})
 	}
 
 	return (
@@ -181,7 +196,9 @@ export default function BacklogPage() {
 				<div className="mt-6 flex flex-wrap items-start justify-between gap-3">
 					<div>
 						<h2
+							ref={tituloRef}
 							id="backlog-titulo"
+							tabIndex={-1}
 							className="text-lg font-semibold text-ink"
 						>
 							Backlog

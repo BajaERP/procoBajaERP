@@ -5,6 +5,7 @@ import type {
 	FiltrosBacklog,
 	NovaAtividade,
 } from './tipos.ts'
+import { DEMO_DATA_CHANGED } from '../equipe.ts'
 import { DEMO_MODE } from '../demoMode.ts'
 import { DEMO_SESSION_KEY } from '../demoStorage.ts'
 import { apiBacklogService } from './apiBacklog.ts'
@@ -117,6 +118,9 @@ const demoBacklogService: BacklogService = {
 	},
 	async restaurarDadosDemo() {
 		;(await mockStore()).restaurar()
+		// A restauração repõe o backlog e avisa os ouvintes da demonstração,
+		// que recarregam os dados derivados da equipe.
+		window.dispatchEvent(new Event(DEMO_DATA_CHANGED))
 		window.dispatchEvent(new Event(DEMO_BACKLOG_CHANGED))
 	},
 }
