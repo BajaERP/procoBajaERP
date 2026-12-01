@@ -45,6 +45,7 @@ import type {
 	OpcaoSprint,
 	OpcoesBacklog,
 	OpcoesQuadro,
+	Prioridade,
 	OpcoesSprints,
 	RegistroAndamento,
 	SprintDetalhe,
@@ -141,6 +142,7 @@ function normalizarNova(entrada: NovaAtividade): NovaAtividade {
 		subsistemaIds: semDuplicatas(entrada.subsistemaIds),
 		responsavelIds: semDuplicatas(entrada.responsavelIds),
 		prazo: entrada.prazo?.trim() || null,
+		prioridade: entrada.prioridade ?? 'MEDIA',
 		estimativa: entrada.estimativa ?? null,
 	}
 }
@@ -166,6 +168,7 @@ function paraAtividade(
 			pessoaDaFonte(fonte, id),
 		),
 		prazo: atividade.prazo,
+		prioridade: atividade.prioridade ?? 'MEDIA',
 		estimativa: atividade.estimativa,
 		arquivada: atividade.arquivada,
 		arquivamento: atividade.arquivamento
@@ -373,8 +376,20 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 		fonte: FonteEquipeBacklog,
 	): OpcaoSprint[] {
 		const atividades = atividadesVisiveis(ator, fonte)
+		const administrador =
+			ator.perfil === 'capitao' || ator.perfil === 'gestor'
 		return ordenarSprints(
-			dados.sprints.map((sprint) => resumoDaSprint(sprint, atividades)),
+			dados.sprints
+				.filter(
+					(sprint) =>
+						administrador ||
+						atividades.some(
+							(atividade) =>
+								!atividade.arquivada &&
+								atividade.sprint?.id === sprint.id,
+						),
+				)
+				.map((sprint) => resumoDaSprint(sprint, atividades)),
 		)
 	}
 
@@ -394,6 +409,14 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				atividadeVisivelPara(atividade, ator, ativos),
 			)
 			.map((atividade) => comCapacidades(atividade, ator))
+		if (
+			ator.perfil !== 'capitao' &&
+			ator.perfil !== 'gestor' &&
+			atividades.length === 0
+		)
+			throw new ErroPermissao(
+				'Esta Sprint não está disponível para o seu perfil.',
+			)
 		return {
 			...sprint,
 			atividades: filtrarQuadro(atividades, {}),
@@ -478,6 +501,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				subsistemaIds: nova.subsistemaIds,
 				responsavelIds: nova.responsavelIds ?? [],
 				prazo: nova.prazo ?? null,
+				prioridade: nova.prioridade as Prioridade,
 				estimativa: nova.estimativa ?? null,
 				arquivada: false,
 				arquivamento: null,
@@ -523,6 +547,10 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 					alteracoes.prazo !== undefined
 						? alteracoes.prazo
 						: existente.prazo,
+				prioridade:
+					alteracoes.prioridade !== undefined
+						? alteracoes.prioridade
+						: existente.prioridade,
 				estimativa:
 					alteracoes.estimativa !== undefined
 						? alteracoes.estimativa
@@ -548,6 +576,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				subsistemaIds: proposta.subsistemaIds,
 				responsavelIds: proposta.responsavelIds ?? [],
 				prazo: proposta.prazo ?? null,
+				prioridade: proposta.prioridade as Prioridade,
 				estimativa: proposta.estimativa ?? null,
 				atualizadaEm: agora(),
 			}
@@ -770,6 +799,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 			const sprint: SprintArmazenada = {
 				id: `spr-${crypto.randomUUID()}`,
 				nome,
+				objetivo: entrada.objetivo?.trim() || null,
 				situacao: 'planejada',
 				inicioPlanejado,
 				fimPlanejado,
@@ -788,11 +818,23 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 			const existente = encontrarSprint(id)
 			if (existente.situacao === 'encerrada')
 				throw new ErroConflito('Sprints encerradas são imutáveis.')
-			if (existente.situacao === 'em-andamento')
-				throw new ErroConflito(
-					'Sprints em andamento não podem ter o planejamento alterado.',
-				)
 			const nome = (alteracoes.nome ?? existente.nome).trim()
+			const objetivo =
+				alteracoes.objetivo !== undefined
+					? alteracoes.objetivo?.trim() || null
+					: (existente.objetivo ?? null)
+			if (
+				existente.situacao === 'em-andamento' &&
+				alteracoes.inicioPlanejado !== undefined &&
+				alteracoes.inicioPlanejado !== existente.inicioPlanejado
+			)
+				throw new ErroValidacao(
+					'O início planejado não pode ser alterado após iniciar a Sprint.',
+					{
+						inicioPlanejado:
+							'O início planejado não pode ser alterado após iniciar a Sprint.',
+					},
+				)
 			const inicioPlanejado = (
 				alteracoes.inicioPlanejado ?? existente.inicioPlanejado
 			).trim()
@@ -810,7 +852,13 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				...dados,
 				sprints: dados.sprints.map((item) =>
 					item.id === id
-						? { ...item, nome, inicioPlanejado, fimPlanejado }
+						? {
+								...item,
+								nome,
+								objetivo,
+								inicioPlanejado,
+								fimPlanejado,
+							}
 						: item,
 				),
 			}

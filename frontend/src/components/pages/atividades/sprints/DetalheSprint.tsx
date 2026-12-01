@@ -123,7 +123,7 @@ export function DetalheSprint({
 	}, [sprint.id, tentativa])
 
 	const situacao = detalhe?.situacao ?? sprint.situacao
-	const podeEditar = capacidades.editar && situacao === 'planejada'
+	const podeEditar = capacidades.editar && situacao !== 'encerrada'
 	const podeIniciar = capacidades.iniciar && situacao === 'planejada'
 	const podeAlocar =
 		capacidades.alocar &&
@@ -181,6 +181,11 @@ export function DetalheSprint({
 							{rotuloSituacaoSprint(situacao)}
 						</span>
 					</div>
+					{detalhe?.objetivo && (
+						<p className="mt-3 whitespace-pre-wrap text-sm text-body">
+							{detalhe.objetivo}
+						</p>
+					)}
 				</div>
 				<button
 					type="button"

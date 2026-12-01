@@ -23,6 +23,7 @@ const atividade = (
 	subsistemaIds: ['chassi'],
 	responsaveis: [],
 	prazo: null,
+	prioridade: 'MEDIA',
 	estimativa: null,
 	arquivada: false,
 	arquivamento: null,
@@ -95,6 +96,24 @@ test('estimativa aceita somente 1, 2, 3, 5, 8, 13 e 21', () => {
 		validarAtividade({ ...base, estimativa: 0 as never }, contexto)
 			.estimativa,
 		'Use 1, 2, 3, 5, 8, 13 ou 21.',
+	)
+})
+
+test('prioridade aceita os valores do contrato e rejeita valores desconhecidos', () => {
+	const base = {
+		titulo: 'Revisar suspensão',
+		subsistemaIds: ['chassi'],
+	}
+	for (const prioridade of ['BAIXA', 'MEDIA', 'ALTA', 'URGENTE'] as const) {
+		assert.deepEqual(
+			validarAtividade({ ...base, prioridade }, contexto),
+			{},
+		)
+	}
+	assert.equal(
+		validarAtividade({ ...base, prioridade: 'CRITICA' as never }, contexto)
+			.prioridade,
+		'Use uma prioridade válida.',
 	)
 })
 

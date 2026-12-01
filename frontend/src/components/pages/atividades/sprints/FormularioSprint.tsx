@@ -47,6 +47,7 @@ export function FormularioSprint({
 	const inicioRef = useRef<HTMLInputElement>(null)
 	const fimRef = useRef<HTMLInputElement>(null)
 	const [nome, setNome] = useState(sprint?.nome ?? '')
+	const [objetivo, setObjetivo] = useState(sprint?.objetivo ?? '')
 	const [inicio, setInicio] = useState(sprint?.inicioPlanejado ?? '')
 	const [fim, setFim] = useState(sprint?.fimPlanejado ?? '')
 	const [erros, setErros] = useState<ErrosSprint>({})
@@ -99,6 +100,7 @@ export function FormularioSprint({
 		if (salvando) return
 		const entrada: NovaSprint = {
 			nome: nome.trim(),
+			objetivo: objetivo.trim() || null,
 			inicioPlanejado: inicio.trim(),
 			fimPlanejado: fim.trim(),
 		}
@@ -231,6 +233,25 @@ export function FormularioSprint({
 						/>
 					</div>
 
+					<div>
+						<label
+							htmlFor="sprint-objetivo"
+							className="mb-1.5 block text-xs font-medium text-body"
+						>
+							Objetivo
+						</label>
+						<textarea
+							id="sprint-objetivo"
+							name="objetivo"
+							value={objetivo}
+							onChange={(event) =>
+								setObjetivo(event.target.value)
+							}
+							rows={3}
+							className={controle}
+						/>
+					</div>
+
 					<div className="grid gap-4 sm:grid-cols-2">
 						<div>
 							<label
@@ -248,6 +269,7 @@ export function FormularioSprint({
 								onChange={(event) =>
 									aoMudarInicio(event.target.value)
 								}
+								disabled={sprint?.situacao === 'em-andamento'}
 								required
 								aria-invalid={!!erros.inicioPlanejado}
 								aria-describedby={

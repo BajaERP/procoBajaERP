@@ -2,6 +2,15 @@ import type { UserRole } from '../../contexts/AuthContext'
 
 export type Estimativa = 1 | 2 | 3 | 5 | 8 | 13 | 21
 
+export type Prioridade = 'BAIXA' | 'MEDIA' | 'ALTA' | 'URGENTE'
+
+export const PRIORIDADES: readonly Prioridade[] = [
+	'BAIXA',
+	'MEDIA',
+	'ALTA',
+	'URGENTE',
+]
+
 export const ESTIMATIVAS: readonly Estimativa[] = [1, 2, 3, 5, 8, 13, 21]
 
 /** Estado de trabalho atual da Atividade no Quadro. */
@@ -45,6 +54,7 @@ export const ROTULOS_SITUACAO_SPRINT: Record<SituacaoSprint, string> = {
 export interface Sprint {
 	id: string
 	nome: string
+	objetivo?: string | null
 	situacao: SituacaoSprint
 	inicioPlanejado: string
 	fimPlanejado: string
@@ -152,6 +162,7 @@ export interface Atividade {
 	subsistemaIds: string[]
 	responsaveis: OpcaoPessoa[]
 	prazo: string | null
+	prioridade: Prioridade
 	estimativa: Estimativa | null
 	arquivada: boolean
 	arquivamento?: ArquivamentoAtividade | null
@@ -184,6 +195,7 @@ export interface NovaAtividade {
 	subsistemaIds: string[]
 	responsavelIds?: string[]
 	prazo?: string | null
+	prioridade?: Prioridade | null
 	estimativa?: Estimativa | null
 }
 
@@ -193,6 +205,7 @@ export interface AlteracaoAtividade {
 	subsistemaIds?: string[]
 	responsavelIds?: string[]
 	prazo?: string | null
+	prioridade?: Prioridade | null
 	estimativa?: Estimativa | null
 }
 
@@ -202,6 +215,7 @@ export type CamposAtividade =
 	| 'subsistemaIds'
 	| 'responsavelIds'
 	| 'prazo'
+	| 'prioridade'
 	| 'estimativa'
 
 export type ErrosAtividade = Partial<
@@ -292,12 +306,14 @@ export interface SprintDetalhe extends Sprint {
 
 export interface NovaSprint {
 	nome: string
+	objetivo?: string | null
 	inicioPlanejado: string
 	fimPlanejado: string
 }
 
 export interface AlteracaoSprint {
 	nome?: string
+	objetivo?: string | null
 	inicioPlanejado?: string
 	fimPlanejado?: string
 }
