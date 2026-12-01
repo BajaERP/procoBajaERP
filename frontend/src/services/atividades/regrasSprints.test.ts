@@ -250,6 +250,8 @@ test('capacidadesSprintsPorPerfil dá comando apenas a Capitão e Gestor', () =>
 			editar: true,
 			iniciar: true,
 			alocar: true,
+			retirar: true,
+			encerrar: true,
 		})
 	}
 	for (const perfil of ['lider', 'membro', 'orientador'] as const) {
@@ -261,6 +263,8 @@ test('capacidadesSprintsPorPerfil dá comando apenas a Capitão e Gestor', () =>
 				editar: false,
 				iniciar: false,
 				alocar: false,
+				retirar: false,
+				encerrar: false,
 			},
 			`${perfil} apenas consulta Sprints`,
 		)
@@ -281,6 +285,8 @@ test('capacidadesSprintsPorPerfil sem perfil não consulta nada', () => {
 			editar: false,
 			iniciar: false,
 			alocar: false,
+			retirar: false,
+			encerrar: false,
 		})
 		assert.notStrictEqual(
 			capacidades,
@@ -326,7 +332,7 @@ test('só Capitão e Gestor podem criar, editar, iniciar e alocar', () => {
 	}
 })
 
-test('as capacidades de Sprint expõem exatamente as cinco chaves', () => {
+test('as capacidades de Sprint expõem exatamente as sete chaves', () => {
 	for (const perfil of [
 		'capitao',
 		'gestor',
@@ -338,7 +344,15 @@ test('as capacidades de Sprint expõem exatamente as cinco chaves', () => {
 	] as const)
 		assert.deepEqual(
 			Object.keys(capacidadesSprintsPorPerfil(perfil)).sort(),
-			['alocar', 'consultar', 'criar', 'editar', 'iniciar'],
+			[
+				'alocar',
+				'consultar',
+				'criar',
+				'editar',
+				'encerrar',
+				'iniciar',
+				'retirar',
+			],
 		)
 })
 
@@ -361,6 +375,8 @@ test('CAPACIDADES_SPRINTS_NENHUMA sobrevive a qualquer chamada', () => {
 		recebido.editar = !recebido.editar
 		recebido.iniciar = !recebido.iniciar
 		recebido.alocar = !recebido.alocar
+		recebido.retirar = !recebido.retirar
+		recebido.encerrar = !recebido.encerrar
 	}
 	assert.deepEqual(
 		CAPACIDADES_SPRINTS_NENHUMA,
@@ -374,6 +390,8 @@ test('CAPACIDADES_SPRINTS_NENHUMA sobrevive a qualquer chamada', () => {
 		editar: true,
 		iniciar: true,
 		alocar: true,
+		retirar: true,
+		encerrar: true,
 	})
 	assert.deepEqual(capacidadesSprintsPorPerfil(null), original)
 })

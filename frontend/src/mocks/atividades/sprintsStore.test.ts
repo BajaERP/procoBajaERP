@@ -980,6 +980,8 @@ test('opcoesSprints traz capacidades, disponiveis e a contagem por perfil', () =
 		editar: true,
 		iniciar: true,
 		alocar: true,
+		retirar: true,
+		encerrar: true,
 	})
 	assert.deepEqual(ids(doCapitao.sprints), [
 		'spr-2026-2',
@@ -998,6 +1000,8 @@ test('opcoesSprints traz capacidades, disponiveis e a contagem por perfil', () =
 		editar: false,
 		iniciar: false,
 		alocar: false,
+		retirar: false,
+		encerrar: false,
 	})
 	assert.throws(
 		() => quadro.opcoesSprints(null),

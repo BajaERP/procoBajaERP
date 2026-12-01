@@ -631,7 +631,7 @@ test('orientador recebe o aviso de somente leitura das sprints', async () => {
 	assert.match(html, /role="status"/)
 	assert.match(
 		textoPlano(html),
-		/Modo consulta: seu perfil pode abrir os detalhes das sprints e consultar as atividades alocadas, mas não pode criar, editar, iniciar ou alocar\./,
+		/Modo consulta: seu perfil pode abrir os detalhes das sprints e consultar as atividades alocadas, mas não pode criar, editar, iniciar, alocar, retirar ou encerrar\./,
 	)
 })
 
@@ -867,7 +867,7 @@ test('painel sem atividade alocada anuncia a ausência', async () => {
 	assert.match(textoPlano(html), /0 atividades/)
 })
 
-test('painel em andamento explica que o encerramento tem fluxo próprio', async () => {
+test('painel em andamento explica retirada e encerramento', async () => {
 	const sprint = detalheSprint()
 	const html = await renderCarregado(
 		SPRINTS + 'DetalheSprint.tsx',
@@ -879,7 +879,7 @@ test('painel em andamento explica que o encerramento tem fluxo próprio', async 
 
 	assert.match(
 		visivel,
-		/Sprint em andamento: esta tela permite consultar os dados e alocar atividades\. O encerramento é feito no fluxo próprio de encerramento\./,
+		/Sprint em andamento: esta tela permite consultar os dados, alocar e retirar atividades\. O encerramento grava o resultado histórico e define o destino das pendências\./,
 	)
 	assert.match(visivel, /Período efetivo: 30\/11\/2026 – em andamento/)
 	assert.match(visivel, /Iniciada em 30\/11\/2026/)
@@ -898,6 +898,8 @@ test('painel somente leitura troca as ações pelo aviso de perfil', async () =>
 				editar: false,
 				iniciar: false,
 				alocar: false,
+				retirar: false,
+				encerrar: false,
 			},
 		}),
 		[carregarDetalhe(sprint)],
@@ -906,7 +908,7 @@ test('painel somente leitura troca as ações pelo aviso de perfil', async () =>
 
 	assert.match(
 		visivel,
-		/Seu perfil pode consultar esta sprint, mas não pode editá-la, iniciá-la ou alocar atividades\./,
+		/Seu perfil pode consultar esta sprint, mas não pode editar, iniciar, alocar, retirar ou encerrar\./,
 	)
 	assert.doesNotMatch(visivel, /Editar/)
 	assert.doesNotMatch(visivel, /Iniciar sprint/)
