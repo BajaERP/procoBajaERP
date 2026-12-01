@@ -39,6 +39,8 @@ public interface AlocacaoSprintRepository extends JpaRepository<AlocacaoSprint, 
     @Query("""
             select distinct al from AlocacaoSprint al
             join fetch al.sprint
+            left join fetch al.transferidaPor
+            left join fetch al.encerradaPor
             join fetch al.atividade a
             join fetch a.criadaPor
             left join fetch a.arquivadaPor
@@ -49,6 +51,34 @@ public interface AlocacaoSprintRepository extends JpaRepository<AlocacaoSprint, 
             order by al.entradaEm asc, al.id asc
             """)
     List<AlocacaoSprint> listarCompletasPorSprint(Long sprintId);
+
+    @Query("""
+            select distinct al from AlocacaoSprint al
+            join fetch al.sprint
+            join fetch al.atividade a
+            join fetch a.criadaPor
+            left join fetch a.arquivadaPor
+            left join fetch a.subsistemas
+            left join fetch a.responsaveis r
+            left join fetch r.subsistema
+            where al.sprint.id = :sprintId and al.saidaEm is null
+            order by al.entradaEm asc, al.id asc
+            """)
+    List<AlocacaoSprint> listarAbertasCompletasPorSprint(Long sprintId);
+
+    @Query("""
+            select al.atividade.id from AlocacaoSprint al
+            where al.sprint.id = :sprintId and al.saidaEm is null
+            order by al.atividade.id asc
+            """)
+    List<Long> listarIdsAtividadesAbertasPorSprint(Long sprintId);
+
+    @Query("""
+            select al from AlocacaoSprint al
+            join fetch al.sprint
+            where al.transferidaDaAlocacaoId in :origemIds
+            """)
+    List<AlocacaoSprint> listarPorTransferidasDe(Collection<Long> origemIds);
 
     @Query("""
             select distinct al from AlocacaoSprint al
