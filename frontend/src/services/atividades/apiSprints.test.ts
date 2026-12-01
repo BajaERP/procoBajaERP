@@ -168,6 +168,7 @@ test('mapSprintDetalhe traz a Sprint e mapeia cada atividade alocada', () => {
 					},
 				],
 				prazo: '2026-12-10',
+				prioridade: 'MEDIA',
 				estimativa: 13,
 				arquivada: false,
 				arquivamento: null,

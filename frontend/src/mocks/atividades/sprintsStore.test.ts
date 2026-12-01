@@ -323,10 +323,12 @@ test('editarSprint permite ajustar a Sprint planejada', () => {
 	const quadro = store()
 	const editada = quadro.editarSprint(ana, 'spr-2026-3', {
 		nome: 'Sprint 2026.3 revisada',
+		objetivo: 'Validar o conjunto motopropulsor.',
 		inicioPlanejado: '2026-12-14',
 		fimPlanejado: '2026-12-28',
 	})
 	assert.equal(editada.nome, 'Sprint 2026.3 revisada')
+	assert.equal(editada.objetivo, 'Validar o conjunto motopropulsor.')
 	assert.equal(editada.inicioPlanejado, '2026-12-14')
 	assert.equal(editada.fimPlanejado, '2026-12-28')
 	assert.equal(editada.situacao, 'planejada')
@@ -352,21 +354,36 @@ test('editarSprint permite ajustar a Sprint planejada', () => {
 	)
 })
 
-test('editarSprint recusa Sprint encerrada e em andamento', () => {
+test('editarSprint permite ajustes limitados na Sprint em andamento', () => {
 	const quadro = store()
 	assert.throws(
 		() => quadro.editarSprint(ana, 'spr-2026-1', { nome: 'Reescrita' }),
 		(error: unknown) => recusa(error, ErroConflito, [/imutáveis/]),
 	)
+	const atualizada = quadro.editarSprint(ana, 'spr-2026-2', {
+		nome: 'Sprint 2026.2 revisada',
+		objetivo: 'Fechar os testes de campo.',
+		fimPlanejado: '2026-12-03',
+	})
+	assert.equal(atualizada.nome, 'Sprint 2026.2 revisada')
+	assert.equal(atualizada.objetivo, 'Fechar os testes de campo.')
+	assert.equal(atualizada.inicioPlanejado, '2026-11-16')
+	assert.equal(atualizada.fimPlanejado, '2026-12-03')
 	assert.throws(
-		() => quadro.editarSprint(ana, 'spr-2026-2', { nome: 'Reescrita' }),
+		() =>
+			quadro.editarSprint(ana, 'spr-2026-2', {
+				inicioPlanejado: '2026-11-17',
+			}),
 		(error: unknown) =>
-			recusa(error, ErroConflito, [
-				/não podem ter o planejamento alterado/,
+			recusa(error, ErroValidacao, [
+				/início planejado não pode ser alterado/,
 			]),
 	)
 	assert.equal(quadro.obterSprint(ana, 'spr-2026-1').nome, 'Sprint 2026.1')
-	assert.equal(quadro.obterSprint(ana, 'spr-2026-2').nome, 'Sprint 2026.2')
+	assert.equal(
+		quadro.obterSprint(ana, 'spr-2026-2').nome,
+		'Sprint 2026.2 revisada',
+	)
 
 	// sem identidade ou sem permissão a recusa vem antes do conflito de situação
 	assert.throws(
@@ -792,7 +809,7 @@ test('quem pode alocar enxerga toda atividade, de qualquer subsistema', () => {
 	}
 })
 
-test('listarSprints ordena por situação e não recorta a lista por perfil', () => {
+test('listarSprints recorta a lista conforme as atividades visíveis ao perfil', () => {
 	const quadro = store()
 	assert.deepEqual(ids(quadro.listarSprints(ana, {})), [
 		'spr-2026-2',
@@ -800,12 +817,25 @@ test('listarSprints ordena por situação e não recorta a lista por perfil', ()
 		'spr-2026-4',
 		'spr-2026-1',
 	])
-	for (const ator of [...comComando, ...semComando])
+	for (const ator of comComando)
 		assert.deepEqual(
 			ids(quadro.listarSprints(ator, {})),
 			['spr-2026-2', 'spr-2026-3', 'spr-2026-4', 'spr-2026-1'],
-			`${ator.perfil} vê o mesmo conjunto de Sprints`,
+			`${ator.perfil} vê todas as Sprints`,
 		)
+	for (const ator of semComando) {
+		const visiveis = quadro.listarSprints(ator, {})
+		assert.ok(
+			!visiveis.some((sprint) =>
+				['spr-2026-3', 'spr-2026-4'].includes(sprint.id),
+			),
+			`${ator.perfil} não vê Sprints sem atividades visíveis`,
+		)
+		assert.ok(
+			visiveis.every((sprint) => sprint.totalAtividades > 0),
+			`${ator.perfil} recebe somente Sprints com atividades visíveis`,
+		)
+	}
 	assert.throws(
 		() => quadro.listarSprints(null, {}),
 		(error: unknown) => recusa(error, ErroPermissao),
@@ -829,12 +859,7 @@ test('a contagem de atividades da listagem segue a visibilidade do perfil', () =
 		quadro
 			.listarSprints(elisa, {})
 			.map((item) => [item.id, item.totalAtividades] as const),
-		[
-			['spr-2026-2', 4],
-			['spr-2026-3', 0],
-			['spr-2026-4', 0],
-			['spr-2026-1', 0],
-		],
+		[['spr-2026-2', 4]],
 		'o Membro conta só o que vê',
 	)
 	assert.equal(
@@ -971,7 +996,7 @@ test('arquivar a atividade sai do detalhe da Sprint e da contagem', () => {
 	assert.equal(sprintDe(quadro, ana, 'spr-2026-2')?.totalAtividades, 5)
 })
 
-test('opcoesSprints traz capacidades, disponiveis e a contagem por perfil', () => {
+test('opcoesSprints restringe metadados por Sprints com atividade visível', () => {
 	const quadro = store()
 	const doCapitao = quadro.opcoesSprints(ana)
 	assert.deepEqual(doCapitao.capacidades, {
@@ -1003,6 +1028,22 @@ test('opcoesSprints traz capacidades, disponiveis e a contagem por perfil', () =
 		retirar: false,
 		encerrar: false,
 	})
+	assert.deepEqual(ids(quadro.opcoesSprints(elisa).sprints), ['spr-2026-2'])
+	assert.deepEqual(ids(quadro.opcoesSprints(joao).sprints), [
+		'spr-2026-2',
+		'spr-2026-1',
+	])
+	assert.deepEqual(ids(quadro.listarSprints(elisa, {})), ['spr-2026-2'])
+	assert.throws(
+		() => quadro.obterSprint(elisa, 'spr-2026-1'),
+		(error: unknown) => recusa(error, ErroPermissao),
+		'Membro não pode consultar Sprint sem atividade visível',
+	)
+	assert.throws(
+		() => quadro.obterSprint(joao, 'spr-2026-3'),
+		(error: unknown) => recusa(error, ErroPermissao),
+		'Orientador não pode consultar Sprint sem atividade visível',
+	)
 	assert.throws(
 		() => quadro.opcoesSprints(null),
 		(error: unknown) => recusa(error, ErroPermissao),

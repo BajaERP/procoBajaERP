@@ -59,6 +59,7 @@ const atividade = {
 		},
 	],
 	prazo: null,
+	prioridade: 'URGENTE',
 	estimativa: null,
 	arquivada: false,
 	arquivamento: null,
@@ -144,11 +145,37 @@ test('lista do backlog renderiza tabela, estado compartilhado e ações', async 
 	)
 	assert.match(html, /Atividades do backlog/)
 	assert.match(html, />Atividade</)
+	assert.match(html, /Prioridade/)
+	assert.match(html, /Urgente/)
 	assert.match(html, /Compartilhada/)
 	assert.match(html, /Elisa Costa/)
 	assert.match(html, /1 pontos|—/)
 	assert.match(html, /Detalhes/)
 	assert.match(html, /Ver detalhes/)
+})
+
+test('formulário de atividade oferece prioridades do contrato', async () => {
+	const html = await renderComponent(
+		'/src/components/pages/atividades/FormularioAtividade.tsx',
+		'FormularioAtividade',
+		{
+			opcoes: {
+				capacidades: {
+					consultar: true,
+					criar: true,
+					editar: true,
+					arquivar: true,
+				},
+				consulta: opcoes.consulta,
+				criacao: opcoes.consulta,
+			},
+			onClose: () => {},
+			onSalvo: () => {},
+		},
+	)
+	assert.match(html, /Prioridade/)
+	assert.match(html, /<option value="MEDIA" selected="">Média<\/option>/)
+	assert.match(html, /<option value="URGENTE">Urgente<\/option>/)
 })
 
 test('filtros apresentam rótulos, opções e contagem', async () => {
