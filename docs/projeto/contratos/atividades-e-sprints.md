@@ -52,7 +52,7 @@ O servidor filtra os dados, rejeita operações não autorizadas e devolve objet
 | Ação / Consulta | `CAPITAO_ADMIN` | `GESTOR` (inclui Gestor Financeiro) | `LIDER` | `MEMBRO` | `ORIENTADOR` |
 |---|---|---|---|---|---|
 | **Ler Atividades, Backlog, Quadro, detalhe e históricos** | Todas (inclusive Subsistemas inativos) | Todas (inclusive Subsistemas inativos) | Próprio Subsistema (ativo/inativo), outros Subsistemas ativos e Atividades em que é Responsável | Próprio Subsistema (ativo/inativo) e Atividades em que é Responsável (inclusive compartilhadas ou de outros Subsistemas) | Somente Atividades vinculadas a **ao menos um Subsistema ativo** |
-| **Ler Sprints e resultado histórico** | Todas | Todas | Todas (passagens filtradas ao escopo de leitura da Atividade) | Todas (passagens filtradas ao escopo de leitura da Atividade) | Todas (passagens filtradas ao escopo de leitura da Atividade) |
+| **Ler Sprints e resultado histórico** | Todas (inclusive planejadas vazias) | Todas (inclusive planejadas vazias) | Somente Sprints com ao menos uma Atividade visível no seu escopo (passagens filtradas) | Somente Sprints com ao menos uma Atividade visível no seu escopo (passagens filtradas) | Somente Sprints com ao menos uma Atividade visível no seu escopo (passagens filtradas) |
 | **Criar Atividade** | Qualquer Subsistema ou compartilhada | Qualquer Subsistema ou compartilhada | Exclusiva do próprio Subsistema (ativo) | Não | Não |
 | **Editar planejamento** (título, descrição, prioridade, prazo, estimativa, Subsistemas, Responsáveis) | Qualquer Atividade não arquivada | Qualquer Atividade não arquivada | Apenas Atividade não arquivada **exclusiva do próprio Subsistema** | Não | Não |
 | **Arquivar Atividade** | Qualquer Atividade (inclusive alocada; fecha alocação aberta na mesma transação) | Qualquer Atividade (inclusive alocada; fecha alocação aberta na mesma transação) | Apenas Atividade **exclusiva do próprio Subsistema** que esteja no **Backlog** | Não | Não |
@@ -63,7 +63,7 @@ O servidor filtra os dados, rejeita operações não autorizadas e devolve objet
 **Regras adicionais de visibilidade e consistência:**
 
 1. **Atividades arquivadas:** ficam fora das listagens ativas (`GET /api/atividades` por padrão, `GET /api/atividades/backlog` e `GET /api/atividades/quadro`). Podem ser consultadas explicitamente com `incluirArquivadas=true` ou `apenasArquivadas=true` e diretamente por `GET /api/atividades/{id}` (dentro do escopo de leitura do Perfil).
-2. **Consulta direta fora do escopo:** se uma Atividade existir, mas nenhum Subsistema nem Responsável dela estiver no escopo de leitura do usuário (por exemplo, `MEMBRO` consultando Atividade de outro Subsistema sem ser Responsável, ou `ORIENTADOR` consultando Atividade apenas de Subsistema inativo), `GET /api/atividades/{id}` e `/historico` respondem `404 Not Found`. Se o usuário pode **ler** a Atividade mas não pode executar um **comando** sobre ela, o comando responde `403 Forbidden`.
+2. **Consulta direta fora do escopo:** se uma Atividade existir, mas nenhum Subsistema nem Responsável dela estiver no escopo de leitura do usuário (por exemplo, `MEMBRO` consultando Atividade de outro Subsistema sem ser Responsável, ou `ORIENTADOR` consultando Atividade apenas de Subsistema inativo), `GET /api/atividades/{id}` e `/historico` respondem `404 Not Found`. Da mesma forma, para `LIDER`, `MEMBRO` e `ORIENTADOR`, `GET /api/sprints/{id}` e `GET /api/sprints/{id}/resultado` também respondem `404 Not Found` quando a Sprint não possui nenhuma Atividade visível no escopo do usuário (evitando expor metadados de Sprints fora do escopo). Se o usuário pode **ler** a Atividade mas não pode executar um **comando** sobre ela, o comando responde `403 Forbidden`.
 3. **Múltiplos Subsistemas e Responsáveis:** toda Atividade exige pelo menos `1` Subsistema desde a criação. Pode ter `0` ou mais Responsáveis no Backlog, inclusive de outros Subsistemas; ao ser alocada em Sprint, precisa de ao menos `1` Responsável com `ativo == true`.
 4. **Edição de planejamento de Atividade alocada:** se a Atividade já possui Alocação aberta (`PLANEJADA` ou `EM_ANDAMENTO`), uma edição (`PUT /api/atividades/{id}`) **não** pode remover `prazo`, `estimativaFibonacci` nem o último Responsável ativo (responde `422`).
 5. **Gestor Financeiro:** usa o `Perfil` `GESTOR` com `gestorFinanceiro: true`; mantém exatamente todas as permissões de `GESTOR` deste módulo.
@@ -141,7 +141,7 @@ Retorna os metadados necessários para preencher filtros e formulários conforme
   - `subsistemasDisponiveis: SubsistemaAtividadeResumo[]` (para criação/edição: todos para Capitão/Gestor; apenas o próprio para Líder; para filtros, todos os visíveis ao perfil)
   - `subsistemasFiltro: SubsistemaAtividadeResumo[]`
   - `responsaveisDisponiveis: ResponsavelResumo[]` (usuários ativos visíveis que podem ser atribuídos como Responsáveis)
-  - `sprintsSelecionaveis: SprintResumo[]` (Sprints `EM_ANDAMENTO`, `PLANEJADA` e `ENCERRADA`)
+  - `sprintsSelecionaveis: SprintResumo[]` (para Capitão/Gestor: todas as Sprints `EM_ANDAMENTO`, `PLANEJADA` e `ENCERRADA`; para Líder, Membro e Orientador: apenas Sprints que possuam ao menos uma Atividade visível ao seu escopo de leitura)
   - `estimativasPermitidas: [1, 2, 3, 5, 8, 13, 21]`
 
 ---
@@ -264,8 +264,9 @@ Reabre uma Atividade `CONCLUIDA` para `EM_ANDAMENTO`, preservando `estado_no_enc
 ### 6.3 Consultas e comandos de Sprints e Alocações (`#96`, `#140`, `#157`)
 
 #### `GET /api/sprints`
-Lista as Sprints da equipe.
+Lista as Sprints visíveis ao usuário autenticado.
 
+- **Escopo:** Capitão e Gestor visualizam todas as Sprints (inclusive planejadas vazias); Líder, Membro e Orientador visualizam apenas as Sprints que possuem ao menos uma Atividade visível no seu escopo de leitura.
 - **Query params opcionais:** `situacao` (`PLANEJADA` | `EM_ANDAMENTO` | `ENCERRADA`).
 - **Ordenação:** `EM_ANDAMENTO` primeiro, depois `PLANEJADA` (por `inicio` crescente), depois `ENCERRADA` (por `encerradaEm` decrescente).
 - **Resposta `200 OK`:** `SprintResumoDetalhado[]` (inclui datas planejadas `inicio`/`fim`, datas efetivas `iniciadaEm`/`encerradaEm`, `situacao`, contadores de Atividades no escopo de leitura do usuário, `alertas` e `capacidades`).
@@ -274,13 +275,13 @@ Lista as Sprints da equipe.
 Retorna os detalhes da Sprint e suas passagens (`atividades_sprints`) visíveis ao usuário, distinguindo o `desfecho` histórico naquela Sprint do `estadoAtual` da Atividade.
 
 - **Resposta `200 OK`:** `SprintDetalhe`
-- **Erros:** `404` se a Sprint não existir.
+- **Erros:** `404` se a Sprint não existir ou, para perfis não gestores (`LIDER`, `MEMBRO` e `ORIENTADOR`), não possuir nenhuma Atividade visível ao escopo do usuário.
 
 #### `GET /api/sprints/{id}/resultado`
 Retorna o resultado consolidado da Sprint separando claramente `concluidas`, `naoConcluidas` (no encerramento), `retiradas` (antes do encerramento, com motivo e destino) e `emAberto` (caso a Sprint ainda não tenha sido encerrada).
 
 - **Resposta `200 OK`:** `ResultadoSprintResposta`
-- **Erros:** `404` se a Sprint não existir.
+- **Erros:** `404` se a Sprint não existir ou, para perfis não gestores (`LIDER`, `MEMBRO` e `ORIENTADOR`), não possuir nenhuma Atividade visível ao escopo do usuário.
 
 #### `POST /api/sprints`
 Cria uma Sprint planejada (`PLANEJADA`).
