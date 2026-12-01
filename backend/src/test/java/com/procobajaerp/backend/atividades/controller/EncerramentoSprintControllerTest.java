@@ -592,6 +592,36 @@ class EncerramentoSprintControllerTest extends TesteDeIntegracao {
     }
 
     @Test
+    void arquivamentoDeAtividadeAlocadaNaoRegistraDestinoBacklog() throws Exception {
+        long sprint = criarSprint("Sprint de teste", "2026-12-01", "2026-12-15");
+        long atividade = criarAtividade("Suporte", "2026-12-10", chassi, membroChassi);
+        alocar(sprint, atividade);
+
+        mvc.perform(json(post("/api/sprints/{id}/alocacoes/{atv}/retirada", sprint, atividade), """
+                {"motivo":"Replanejamento","destino":{"tipo":"BACKLOG"}}
+                """).session(login("capitao")))
+                .andExpect(status().isOk());
+        alocar(sprint, atividade);
+
+        mvc.perform(json(post("/api/atividades/{id}/arquivamento", atividade), """
+                {"motivo":"Fora do escopo"}
+                """).session(login("capitao")))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/api/atividades/{id}/historico", atividade).session(login("capitao")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.alocacoes[0].destino.tipo").value("BACKLOG"))
+                .andExpect(jsonPath("$.alocacoes[1].motivoRetirada").value("Fora do escopo"))
+                .andExpect(jsonPath("$.alocacoes[1].destino").value(nullValue()));
+
+        mvc.perform(get("/api/sprints/{id}/resultado", sprint).session(login("capitao")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.retiradas[0].destino.tipo").value("BACKLOG"))
+                .andExpect(jsonPath("$.retiradas[1].motivo").value("Fora do escopo"))
+                .andExpect(jsonPath("$.retiradas[1].destino").value(nullValue()));
+    }
+
+    @Test
     void encerramentoPreservaEstadoPausadaEEmAndamentoMesmoAposAlteracaoPosterior() throws Exception {
         long s1 = criarSprint("Sprint Estados", "2026-12-01", "2026-12-15");
         long s2 = criarSprint("Sprint Seguinte", "2026-12-16", "2026-12-30");

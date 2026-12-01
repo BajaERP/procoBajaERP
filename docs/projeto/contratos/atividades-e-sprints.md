@@ -280,6 +280,8 @@ Retorna os detalhes da Sprint e suas passagens (`atividades_sprints`) visíveis 
 #### `GET /api/sprints/{id}/resultado`
 Retorna o resultado consolidado da Sprint separando claramente `concluidas`, `naoConcluidas` (no encerramento), `retiradas` (antes do encerramento, com motivo e destino) e `emAberto` (caso a Sprint ainda não tenha sido encerrada).
 
+Quando uma passagem é fechada pelo arquivamento da Atividade, `destino` é `null` no resultado da Sprint e no histórico da Atividade. A retirada explícita para o Backlog continua retornando `destino.tipo = BACKLOG`.
+
 - **Resposta `200 OK`:** `ResultadoSprintResposta`
 - **Erros:** `404` se a Sprint não existir ou, para perfis não gestores (`LIDER`, `MEMBRO` e `ORIENTADOR`), não possuir nenhuma Atividade visível ao escopo do usuário.
 
