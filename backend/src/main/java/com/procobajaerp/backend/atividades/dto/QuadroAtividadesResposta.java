@@ -3,6 +3,8 @@ package com.procobajaerp.backend.atividades.dto;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.procobajaerp.backend.atividades.domain.AlocacaoSprint;
+
 /** Resposta de {@code GET /api/atividades/quadro}. */
 public record QuadroAtividadesResposta(
         SprintResumoDetalhadoResposta sprint,
@@ -33,6 +35,10 @@ public record QuadroAtividadesResposta(
             int retiradas) {
 
         public static ResumoQuadro de(List<AtividadeQuadroItem> itens) {
+            return de(itens, List.of());
+        }
+
+        public static ResumoQuadro de(List<AtividadeQuadroItem> itens, List<AlocacaoSprint> passagensContabilizadas) {
             int naoIniciadas = 0, emAndamento = 0, pausadas = 0, concluidas = 0;
             int poucoProgresso = 0, atrasadas = 0, transferidas = 0, semResponsavel = 0;
             int concluidasNoEncerramento = 0, naoConcluidasNoEncerramento = 0, retiradas = 0;
@@ -51,7 +57,9 @@ public record QuadroAtividadesResposta(
                 atrasadas += alertas.atrasada() ? 1 : 0;
                 transferidas += alertas.transferida() ? 1 : 0;
                 semResponsavel += alertas.semResponsavelAtivo() ? 1 : 0;
-                switch (item.desfechoNaSprint()) {
+            }
+            for (AlocacaoSprint passagem : passagensContabilizadas) {
+                switch (passagem.getDesfecho()) {
                     case CONCLUIDA -> concluidasNoEncerramento++;
                     case NAO_CONCLUIDA -> naoConcluidasNoEncerramento++;
                     case RETIRADA -> retiradas++;

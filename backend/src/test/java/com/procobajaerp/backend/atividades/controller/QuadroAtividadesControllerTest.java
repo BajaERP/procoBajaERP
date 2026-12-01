@@ -208,6 +208,52 @@ class QuadroAtividadesControllerTest extends TesteDeIntegracao {
                 .andExpect(jsonPath("$.colunas.emAndamento[*].id").value(contains((int) emDia)));
     }
 
+    @Test
+    void resumoHistoricoDoQuadroContabilizaTodasAsPassagensMantendoUmCartaoPorAtividade() throws Exception {
+        String sprintJson = mvc.perform(json(post("/api/sprints"), """
+                {"nome":"Sprint Passagens","inicio":"2026-11-01","fim":"2026-11-15"}
+                """).session(login("capitao")))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long sprintId = ((Number) JsonPath.read(sprintJson, "$.id")).longValue();
+        mvc.perform(json(post("/api/sprints/{id}/inicio", sprintId), "{\"confirmacao\":true}")
+                        .session(login("capitao")))
+                .andExpect(status().isOk());
+
+        String atvJson = mvc.perform(json(post("/api/atividades"), """
+                {"titulo":"Retirada e realocada","estimativaFibonacci":5,"prazo":"2026-11-10","subsistemaIds":[%d],"responsavelIds":[%d]}
+                """.formatted(chassi, membroChassi)).session(login("capitao")))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long atvId = ((Number) JsonPath.read(atvJson, "$.id")).longValue();
+
+        mvc.perform(json(post("/api/sprints/{id}/alocacoes", sprintId), "{\"atividadeId\":" + atvId + "}")
+                        .session(login("capitao")))
+                .andExpect(status().isCreated());
+        mvc.perform(json(post("/api/sprints/{id}/alocacoes/{atv}/retirada", sprintId, atvId), """
+                {"motivo":"Pausa momentânea","destino":{"tipo":"BACKLOG"}}
+                """).session(login("capitao")))
+                .andExpect(status().isOk());
+        mvc.perform(json(post("/api/sprints/{id}/alocacoes", sprintId), "{\"atividadeId\":" + atvId + "}")
+                        .session(login("capitao")))
+                .andExpect(status().isCreated());
+
+        alterarStatus(atvId, "EM_ANDAMENTO");
+        alterarStatus(atvId, "CONCLUIDA");
+
+        mvc.perform(json(post("/api/sprints/{id}/encerramento", sprintId),
+                        "{\"confirmacao\":true,\"destinosPendencias\":[]}").session(login("capitao")))
+                .andExpect(status().isOk());
+
+        quadro("capitao", get("/api/atividades/quadro").param("sprintId", String.valueOf(sprintId)))
+                .andExpect(jsonPath("$.colunas.concluida[*].id").value(contains((int) atvId)))
+                .andExpect(jsonPath("$.resumo.total").value(1))
+                .andExpect(jsonPath("$.resumo.concluidas").value(1))
+                .andExpect(jsonPath("$.resumo.retiradas").value(1))
+                .andExpect(jsonPath("$.resumo.concluidasNoEncerramento").value(1))
+                .andExpect(jsonPath("$.resumo.naoConcluidasNoEncerramento").value(0));
+    }
+
     private ResultActions quadro(String apelido, MockHttpServletRequestBuilder requisicao) throws Exception {
         return mvc.perform(requisicao.session(login(apelido))).andExpect(status().isOk());
     }

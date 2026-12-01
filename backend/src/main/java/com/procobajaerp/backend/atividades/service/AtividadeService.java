@@ -236,18 +236,24 @@ public class AtividadeService {
 
         boolean encerrada = sprint.getSituacao() == SituacaoSprint.ENCERRADA;
         Map<Long, AlocacaoSprint> passagemPorAtividade = new LinkedHashMap<>();
+        Map<Long, Atividade> atividadesVisiveis = new LinkedHashMap<>();
         for (AlocacaoSprint passagem : passagensVisiveis) {
+            Atividade atv = passagem.getAtividade();
+            atividadesVisiveis.putIfAbsent(atv.getId(), atv);
             if (!encerrada && !passagem.isAberta()) {
                 continue;
             }
             // Se a Atividade passou mais de uma vez pela mesma Sprint, vale a passagem mais recente.
-            passagemPorAtividade.merge(passagem.getAtividade().getId(), passagem,
-                    (atual, outra) -> outra.getEntradaEm().isAfter(atual.getEntradaEm()) ? outra : atual);
+            passagemPorAtividade.merge(atv.getId(), passagem, (atual, outra) ->
+                    outra.getEntradaEm().isAfter(atual.getEntradaEm())
+                            || (outra.getEntradaEm().equals(atual.getEntradaEm())
+                                    && outra.getId() > atual.getId())
+                            ? outra
+                            : atual);
         }
 
         String termo = busca == null || busca.isBlank() ? null : busca.strip().toLowerCase(Locale.ROOT);
-        List<Atividade> candidatas = passagemPorAtividade.values().stream()
-                .map(AlocacaoSprint::getAtividade)
+        List<Atividade> candidatas = atividadesVisiveis.values().stream()
                 .filter(a -> !a.isArquivada())
                 .filter(a -> subsistemaId == null || a.envolveSubsistema(subsistemaId))
                 .filter(a -> responsavelId == null || a.temResponsavel(responsavelId))
@@ -262,17 +268,27 @@ public class AtividadeService {
                 : alocacoes.listarPorAtividades(candidatas.stream().map(Atividade::getId).toList()).stream()
                         .collect(Collectors.groupingBy(al -> al.getAtividade().getId()));
         LocalDate hoje = CalendarioConfig.hoje(relogio);
+        Set<Long> atividadesElegiveis = candidatas.stream()
+                .filter(a -> alerta == null || AlertasAtividades
+                        .daAtividade(a, todasAsPassagens.getOrDefault(a.getId(), List.of()), hoje)
+                        .possui(alerta))
+                .map(Atividade::getId)
+                .collect(Collectors.toSet());
+
         List<AtividadeQuadroItem> itens = candidatas.stream()
+                .filter(a -> atividadesElegiveis.contains(a.getId()) && passagemPorAtividade.containsKey(a.getId()))
                 .map(a -> itemQuadro(ator, a, passagemPorAtividade.get(a.getId()),
                         todasAsPassagens.getOrDefault(a.getId(), List.of()), hoje))
-                .filter(item -> alerta == null || item.alertas().possui(alerta))
+                .toList();
+        List<AlocacaoSprint> passagensContabilizadas = passagensVisiveis.stream()
+                .filter(p -> atividadesElegiveis.contains(p.getAtividade().getId()))
                 .toList();
 
         return new QuadroAtividadesResposta(
                 sprintService.resumoParaQuadro(ator, sprint, passagensVisiveis),
                 selecionaveis,
                 capacidadesModulo,
-                QuadroAtividadesResposta.ResumoQuadro.de(itens),
+                QuadroAtividadesResposta.ResumoQuadro.de(itens, passagensContabilizadas),
                 QuadroAtividadesResposta.ColunasQuadro.de(itens));
     }
 

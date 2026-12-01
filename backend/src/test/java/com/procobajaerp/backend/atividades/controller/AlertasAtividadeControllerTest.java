@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -52,6 +53,7 @@ class AlertasAtividadeControllerTest extends TesteDeIntegracao {
     private long chassi;
     private long eletronica;
     private long membroChassi;
+    private long membroEletronica;
 
     @BeforeEach
     void cenarioBase() {
@@ -60,7 +62,7 @@ class AlertasAtividadeControllerTest extends TesteDeIntegracao {
         chassi = subsistemaComLider("Chassi", "liderchassi");
         eletronica = subsistemaComLider("Eletrônica", "lidereletronica");
         membroChassi = usuario("membro-chassi", Perfil.MEMBRO, chassi);
-        usuario("membro-eletronica", Perfil.MEMBRO, eletronica);
+        membroEletronica = usuario("membro-eletronica", Perfil.MEMBRO, eletronica);
         usuario("orientador", Perfil.ORIENTADOR, null);
     }
 
@@ -183,6 +185,86 @@ class AlertasAtividadeControllerTest extends TesteDeIntegracao {
         listar("orientador", "ATRASADA")
                 .andExpect(jsonPath("$[*].id").value(containsInAnyOrder((int) doChassi, (int) daEletronica)));
         listar("membro-eletronica", "TRANSFERIDA").andExpect(jsonPath("$").value(empty()));
+        mvc.perform(get("/api/atividades/{id}", doChassi).session(login("membro-eletronica")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void alertasEEscopoComTransferenciaEncerramentoEDesativacaoReaisPelaApi() throws Exception {
+        String s1Json = mvc.perform(json(post("/api/sprints"), """
+                {"nome":"Sprint 1 Real","inicio":"2026-11-01","fim":"2026-11-15"}
+                """).session(login("capitao")))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long s1 = ((Number) JsonPath.read(s1Json, "$.id")).longValue();
+        String s2Json = mvc.perform(json(post("/api/sprints"), """
+                {"nome":"Sprint 2 Real","inicio":"2026-11-16","fim":"2026-11-30"}
+                """).session(login("capitao")))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long s2 = ((Number) JsonPath.read(s2Json, "$.id")).longValue();
+
+        mvc.perform(json(post("/api/sprints/{id}/inicio", s1), "{\"confirmacao\":true}")
+                        .session(login("capitao")))
+                .andExpect(status().isOk());
+
+        long doChassi = ((Number) JsonPath.read(mvc.perform(json(post("/api/atividades"), """
+                {"titulo":"Balança chassi","estimativaFibonacci":5,"prazo":"2026-11-10","subsistemaIds":[%d],"responsavelIds":[%d]}
+                """.formatted(chassi, membroChassi)).session(login("capitao")))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.id")).longValue();
+        long daEletronica = ((Number) JsonPath.read(mvc.perform(json(post("/api/atividades"), """
+                {"titulo":"Chicote painel","estimativaFibonacci":3,"prazo":"2026-11-12","subsistemaIds":[%d],"responsavelIds":[%d]}
+                """.formatted(eletronica, membroEletronica)).session(login("capitao")))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.id")).longValue();
+
+        mvc.perform(json(post("/api/sprints/{id}/alocacoes", s1), "{\"atividadeId\":" + doChassi + "}")
+                        .session(login("capitao"))).andExpect(status().isCreated());
+        mvc.perform(json(post("/api/sprints/{id}/alocacoes", s1), "{\"atividadeId\":" + daEletronica + "}")
+                        .session(login("capitao"))).andExpect(status().isCreated());
+
+        // Transferência via retirada antecipada + transferência via encerramento pela API real.
+        mvc.perform(json(post("/api/sprints/{id}/alocacoes/{atv}/retirada", s1, doChassi), """
+                {"motivo":"Reorganizar carga","destino":{"tipo":"SPRINT","sprintId":%d}}
+                """.formatted(s2)).session(login("capitao")))
+                .andExpect(status().isOk());
+        mvc.perform(json(post("/api/sprints/{id}/encerramento", s1), """
+                {"confirmacao":true,"destinosPendencias":[{"atividadeId":%d,"destino":{"tipo":"SPRINT","sprintId":%d}}]}
+                """.formatted(daEletronica, s2)).session(login("capitao")))
+                .andExpect(status().isOk());
+
+        detalhe(doChassi).andExpect(jsonPath("$.alertas.transferida").value(true));
+        detalhe(daEletronica).andExpect(jsonPath("$.alertas.transferida").value(true));
+        listar("capitao", "TRANSFERIDA")
+                .andExpect(jsonPath("$[*].id").value(containsInAnyOrder((int) doChassi, (int) daEletronica)));
+
+        // Desativação do último Responsável preserva alocação aberta em s2 e sinaliza reatribuição.
+        mvc.perform(post("/api/usuarios/{id}/desativacao", membroChassi).with(csrf()).session(login("capitao")))
+                .andExpect(status().isOk());
+
+        detalhe(doChassi)
+                .andExpect(jsonPath("$.alertas.transferida").value(true))
+                .andExpect(jsonPath("$.alertas.semResponsavelAtivo").value(true))
+                .andExpect(jsonPath("$.alocacaoAtual.sprint.id").value((int) s2));
+
+        mvc.perform(get("/api/atividades/quadro").param("sprintId", String.valueOf(s2)).session(login("membro-eletronica")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resumo.total").value(1))
+                .andExpect(jsonPath("$.colunas.naoIniciada[*].id").value(contains((int) daEletronica)))
+                .andExpect(jsonPath("$.colunas.naoIniciada[0].alertas.transferida").value(true));
+
+        mvc.perform(get("/api/atividades/quadro").param("sprintId", String.valueOf(s2)).session(login("orientador")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resumo.total").value(2))
+                .andExpect(jsonPath("$.resumo.transferidas").value(2))
+                .andExpect(jsonPath("$.resumo.semResponsavelAtivo").value(1));
+
+        mvc.perform(get("/api/sprints/{id}/resultado", s2).session(login("membro-eletronica")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resumo.totalPassagens").value(1))
+                .andExpect(jsonPath("$.emAberto[*].atividadeId").value(contains((int) daEletronica)));
+
         mvc.perform(get("/api/atividades/{id}", doChassi).session(login("membro-eletronica")))
                 .andExpect(status().isNotFound());
     }
