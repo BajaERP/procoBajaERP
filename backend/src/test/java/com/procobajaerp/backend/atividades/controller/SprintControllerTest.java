@@ -324,15 +324,21 @@ class SprintControllerTest extends TesteDeIntegracao {
     @Test
     void aplicaPermissoesEEscopoDeConsultaDeSprints() throws Exception {
         long sprint = criarSprint("Sprint Escopo", "2026-12-01", "2026-12-15", "capitao");
+        long sprintVazia = criarSprint("Sprint Vazia", "2026-12-16", "2026-12-30", "capitao");
+        long sprintSoInativa = criarSprint("Sprint Inativa", "2027-01-01", "2027-01-15", "capitao");
         long atvChassi = criarAtividadeCompleta("Atividade Chassi", chassi, membroChassi);
         long atvFreios = criarAtividadeCompleta("Atividade Freios", freios, membroFreios);
         long atvInativa = criarAtividadeCompleta("Atividade Motor Inativo", motorInativo, membroChassi);
+        long atvExclusivaInativa = criarAtividadeCompleta("Só Motor Inativo", motorInativo, orientador);
 
         mvc.perform(json(post("/api/sprints/{id}/alocacoes", sprint), "{\"atividadeId\":" + atvChassi + "}")
                         .session(login("capitao"))).andExpect(status().isCreated());
         mvc.perform(json(post("/api/sprints/{id}/alocacoes", sprint), "{\"atividadeId\":" + atvFreios + "}")
                         .session(login("capitao"))).andExpect(status().isCreated());
         mvc.perform(json(post("/api/sprints/{id}/alocacoes", sprint), "{\"atividadeId\":" + atvInativa + "}")
+                        .session(login("capitao"))).andExpect(status().isCreated());
+        mvc.perform(json(post("/api/sprints/{id}/alocacoes", sprintSoInativa),
+                        "{\"atividadeId\":" + atvExclusivaInativa + "}")
                         .session(login("capitao"))).andExpect(status().isCreated());
 
         for (String apelido : List.of("liderchassi", "membro-chassi", "orientador")) {
@@ -348,6 +354,25 @@ class SprintControllerTest extends TesteDeIntegracao {
                     .andExpect(status().isForbidden());
         }
 
+        mvc.perform(get("/api/sprints").session(login("capitao")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id",
+                        containsInAnyOrder((int) sprint, (int) sprintVazia, (int) sprintSoInativa)));
+
+        for (String apelido : List.of("orientador", "liderfreios", "membro-freios")) {
+            MockHttpSession sessao = login(apelido);
+            mvc.perform(get("/api/sprints").session(sessao))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[*].id", containsInAnyOrder((int) sprint)));
+            mvc.perform(get("/api/sprints/{id}", sprintVazia).session(sessao))
+                    .andExpect(status().isNotFound());
+            mvc.perform(get("/api/sprints/{id}", sprintSoInativa).session(sessao))
+                    .andExpect(status().isNotFound());
+        }
+
+        mvc.perform(get("/api/sprints/{id}", sprintVazia).session(login("capitao")))
+                .andExpect(status().isOk());
+
         mvc.perform(get("/api/sprints/{id}", sprint).session(login("orientador")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.resumo.total").value(2))
@@ -360,6 +385,147 @@ class SprintControllerTest extends TesteDeIntegracao {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.resumo.total").value(1))
                 .andExpect(jsonPath("$.passagens[*].atividadeId", containsInAnyOrder((int) atvFreios)));
+    }
+
+    @Test
+    void edicaoConcorrenteComInicioPreservaImutabilidadeDaDataInicial() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            long sprintId = criarSprint("Sprint Concorrente " + i, "2026-12-01", "2026-12-15", "capitao");
+            MockHttpSession sessaoCapitao = login("capitao");
+            MockHttpSession sessaoGestor = login("gestor");
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            CountDownLatch pronto = new CountDownLatch(2);
+            CountDownLatch largada = new CountDownLatch(1);
+
+            try {
+                Future<Integer> inicioFuture = pool.submit(() -> {
+                    pronto.countDown();
+                    largada.await();
+                    return mvc.perform(json(post("/api/sprints/{id}/inicio", sprintId), "{\"confirmacao\":true}")
+                                    .session(sessaoCapitao))
+                            .andReturn().getResponse().getStatus();
+                });
+                Future<Integer> edicaoFuture = pool.submit(() -> {
+                    pronto.countDown();
+                    largada.await();
+                    return mvc.perform(json(put("/api/sprints/{id}", sprintId), """
+                                    {"nome":"Sprint Editada","inicio":"2026-12-02","fim":"2026-12-16"}
+                                    """).session(sessaoGestor))
+                            .andReturn().getResponse().getStatus();
+                });
+
+                pronto.await();
+                largada.countDown();
+                int inicioCode = inicioFuture.get();
+                int edicaoCode = edicaoFuture.get();
+
+                assertThat(inicioCode).isEqualTo(200);
+                assertThat(edicaoCode).isIn(200, 422);
+
+                LocalDate inicioPersistido = jdbc.queryForObject(
+                        "SELECT inicio FROM sprints WHERE id = ?", LocalDate.class, sprintId);
+                if (edicaoCode == 422) {
+                    assertThat(inicioPersistido).isEqualTo(LocalDate.of(2026, 12, 1));
+                } else {
+                    assertThat(inicioPersistido).isEqualTo(LocalDate.of(2026, 12, 2));
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+
+            jdbc.update("UPDATE sprints SET encerrada_em = now(), encerrada_por_usuario_id = ? WHERE id = ?",
+                    capitao, sprintId);
+        }
+    }
+
+    @Test
+    void alocacaoConcorrenteComEdicaoOuArquivamentoMantemInvariantes() throws Exception {
+        long sprint = criarSprint("Sprint Alocação Concorrente", "2026-12-01", "2026-12-15", "capitao");
+
+        long atvEdicao = criarAtividadeCompleta("Alocar vs Editar", chassi, membroChassi);
+        MockHttpSession sessaoCapitao = login("capitao");
+        MockHttpSession sessaoGestor = login("gestor");
+        ExecutorService poolEdicao = Executors.newFixedThreadPool(2);
+        CountDownLatch prontoEdicao = new CountDownLatch(2);
+        CountDownLatch largadaEdicao = new CountDownLatch(1);
+
+        try {
+            Future<Integer> alocarFuture = poolEdicao.submit(() -> {
+                prontoEdicao.countDown();
+                largadaEdicao.await();
+                return mvc.perform(json(post("/api/sprints/{id}/alocacoes", sprint),
+                                "{\"atividadeId\":" + atvEdicao + "}").session(sessaoCapitao))
+                        .andReturn().getResponse().getStatus();
+            });
+            Future<Integer> editarFuture = poolEdicao.submit(() -> {
+                prontoEdicao.countDown();
+                largadaEdicao.await();
+                return mvc.perform(json(put("/api/atividades/{id}", atvEdicao), """
+                                {"titulo":"Sem requisitos","subsistemaIds":[%d],"responsavelIds":[]}
+                                """.formatted(chassi)).session(sessaoGestor))
+                        .andReturn().getResponse().getStatus();
+            });
+
+            prontoEdicao.await();
+            largadaEdicao.countDown();
+            int alocarCode = alocarFuture.get();
+            int editarCode = editarFuture.get();
+
+            Integer abertas = jdbc.queryForObject(
+                    "SELECT count(*) FROM atividades_sprints WHERE atividade_id = ? AND saida_em IS NULL",
+                    Integer.class, atvEdicao);
+            if (alocarCode == 201) {
+                assertThat(editarCode).isEqualTo(422);
+                assertThat(abertas).isEqualTo(1);
+                LocalDate prazo = jdbc.queryForObject(
+                        "SELECT prazo FROM atividades WHERE id = ?", LocalDate.class, atvEdicao);
+                assertThat(prazo).isNotNull();
+            } else {
+                assertThat(alocarCode).isEqualTo(422);
+                assertThat(editarCode).isEqualTo(200);
+                assertThat(abertas).isEqualTo(0);
+            }
+        } finally {
+            poolEdicao.shutdownNow();
+        }
+
+        long atvArquivo = criarAtividadeCompleta("Alocar vs Arquivar", chassi, membroChassi);
+        ExecutorService poolArquivo = Executors.newFixedThreadPool(2);
+        CountDownLatch prontoArquivo = new CountDownLatch(2);
+        CountDownLatch largadaArquivo = new CountDownLatch(1);
+
+        try {
+            Future<Integer> alocarFuture = poolArquivo.submit(() -> {
+                prontoArquivo.countDown();
+                largadaArquivo.await();
+                return mvc.perform(json(post("/api/sprints/{id}/alocacoes", sprint),
+                                "{\"atividadeId\":" + atvArquivo + "}").session(sessaoCapitao))
+                        .andReturn().getResponse().getStatus();
+            });
+            Future<Integer> arquivarFuture = poolArquivo.submit(() -> {
+                prontoArquivo.countDown();
+                largadaArquivo.await();
+                return mvc.perform(json(post("/api/atividades/{id}/arquivamento", atvArquivo),
+                                "{\"motivo\":\"Concorrente\"}").session(sessaoGestor))
+                        .andReturn().getResponse().getStatus();
+            });
+
+            prontoArquivo.await();
+            largadaArquivo.countDown();
+            int alocarCode = alocarFuture.get();
+            int arquivarCode = arquivarFuture.get();
+
+            assertThat(arquivarCode).isEqualTo(200);
+            assertThat(alocarCode).isIn(201, 409);
+            assertThat(jdbc.queryForObject(
+                    "SELECT arquivada_em IS NOT NULL FROM atividades WHERE id = ?", Boolean.class, atvArquivo))
+                    .isTrue();
+            assertThat(jdbc.queryForObject(
+                    "SELECT count(*) FROM atividades_sprints WHERE atividade_id = ? AND saida_em IS NULL",
+                    Integer.class, atvArquivo)).isEqualTo(0);
+        } finally {
+            poolArquivo.shutdownNow();
+        }
     }
 
     private long criarSprint(String nome, String inicio, String fim, String apelido) throws Exception {

@@ -71,6 +71,7 @@ public class SprintService {
     @Transactional(readOnly = true)
     public List<SprintResumoDetalhadoResposta> listar(Long atorId, SituacaoSprint situacao) {
         Usuario ator = equipe.buscarUsuarioCompleto(atorId);
+        boolean gestor = PoliticaAtividades.podeGerenciarSprints(ator);
         List<Sprint> todas = MapeadoresAtividades.ordenarSprints(sprints.listarCompletas());
         Sprint emAndamento = todas.stream()
                 .filter(s -> s.getSituacao() == SituacaoSprint.EM_ANDAMENTO)
@@ -89,6 +90,7 @@ public class SprintService {
                 .collect(Collectors.groupingBy(al -> al.getSprint().getId()));
 
         return filtradas.stream()
+                .filter(s -> gestor || !passagensPorSprint.getOrDefault(s.getId(), List.of()).isEmpty())
                 .map(s -> resumoDetalhado(ator, s, passagensPorSprint.getOrDefault(s.getId(), List.of()), emAndamento))
                 .toList();
     }
@@ -102,6 +104,9 @@ public class SprintService {
         List<AlocacaoSprint> passagensVisiveis = alocacoes.listarCompletasPorSprint(id).stream()
                 .filter(al -> PoliticaAtividades.podeVer(ator, al.getAtividade()))
                 .toList();
+        if (!PoliticaAtividades.podeGerenciarSprints(ator) && passagensVisiveis.isEmpty()) {
+            throw new NaoEncontradoException("Sprint não encontrada.");
+        }
 
         return new SprintDetalheResposta(
                 sprint.getId(),
@@ -140,6 +145,8 @@ public class SprintService {
 
     public SprintResumoDetalhadoResposta editar(Long atorId, Long id, EditarSprintRequisicao dados) {
         Usuario ator = exigirGestaoDeSprints(atorId);
+        sprints.travar(id)
+                .orElseThrow(() -> new NaoEncontradoException("Sprint não encontrada."));
         Sprint sprint = sprints.buscarCompleta(id)
                 .orElseThrow(() -> new NaoEncontradoException("Sprint não encontrada."));
         if (sprint.getSituacao() == SituacaoSprint.ENCERRADA) {
@@ -200,7 +207,7 @@ public class SprintService {
 
     public AlocacaoCriadaResposta alocar(Long atorId, Long sprintId, AlocarAtividadeRequisicao dados) {
         exigirGestaoDeSprints(atorId);
-        Sprint sprint = sprints.findById(sprintId)
+        Sprint sprint = sprints.travar(sprintId)
                 .orElseThrow(() -> new NaoEncontradoException("Sprint não encontrada."));
         if (sprint.getSituacao() == SituacaoSprint.ENCERRADA) {
             throw new ConflitoException("Não é possível alocar Atividades em uma Sprint encerrada.");
