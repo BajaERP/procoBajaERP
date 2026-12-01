@@ -107,14 +107,9 @@ public class AlocacaoSprint {
 
     /** Encerra a Alocação aberta por retirada antecipada ou arquivamento autorizado pelo Capitão/Gestor. */
     public void retirarAntesDoEncerramento(Usuario ator, String motivo, OffsetDateTime agora) {
-        retirarAntesDoEncerramento(ator, motivo, null, agora);
-    }
-
-    public void retirarAntesDoEncerramento(Usuario ator, String motivo, Usuario transferidaPor, OffsetDateTime agora) {
         this.saidaEm = agora;
         this.retiradaAntesEncerramento = true;
         this.encerradaPor = ator;
-        this.transferidaPor = transferidaPor;
         this.motivoTransferencia = motivo;
         this.estadoNoEncerramento = null;
     }
