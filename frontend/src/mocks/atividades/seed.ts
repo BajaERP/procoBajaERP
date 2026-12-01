@@ -1,5 +1,6 @@
 import type {
 	ContextoRegistroAndamento,
+	DestinoPendencia,
 	EstadoAtividade,
 	Estimativa,
 	Prioridade,
@@ -59,6 +60,7 @@ export interface RegistroArmazenado {
 	em: string
 	contexto: ContextoRegistroAndamento
 	resultado?: ResultadoAlocacao
+	destino?: DestinoPendencia
 }
 
 /** Sprint do store demonstrativo. O ciclo completo pertence à issue #98. */
@@ -73,12 +75,28 @@ export interface SprintArmazenada {
 	fimEfetivo?: string | null
 }
 
+/** Encerramento de uma Alocação: retirada ou encerramento da Sprint. */
+export interface FechamentoAlocacao {
+	/** Instante ISO completo. */
+	em: string
+	estadoNoMomento: EstadoAtividade
+	prazo: string | null
+	motivo: string | null
+	autorId: string
+	autorNome: string
+	contexto: 'retirada-sprint' | 'encerramento-sprint'
+	/** Destino decidido; ausente apenas em registros históricos legados. */
+	destino?: DestinoPendencia
+}
+
 /** Vínculo entre Atividade e Sprint. Uma única Alocação vigente por Atividade. */
 export interface AlocacaoArmazenada {
 	id: string
 	atividadeId: string
 	sprintId: string
 	resultado?: ResultadoAlocacao
+	/** Presente quando a Alocação deixou de ser vigente. */
+	fechamento?: FechamentoAlocacao
 }
 
 export interface QuadroArmazenado {
@@ -613,59 +631,163 @@ function atividadesDoQuadro(fonte: FonteEquipeBacklog): AtividadeArmazenada[] {
 	}))
 }
 
-const ALOCACOES_DEMO: AlocacaoArmazenada[] = [
-	{
-		id: 'aloc-spr-2026-2-suspensao',
-		atividadeId: 'atv-quadro-suspensao',
-		sprintId: 'spr-2026-2',
-	},
-	{
-		id: 'aloc-spr-2026-2-carenagem',
-		atividadeId: 'atv-quadro-carenagem',
-		sprintId: 'spr-2026-2',
-	},
-	{
-		id: 'aloc-spr-2026-2-chicote',
-		atividadeId: 'atv-quadro-chicote',
-		sprintId: 'spr-2026-2',
-	},
-	{
-		id: 'aloc-spr-2026-2-freio',
-		atividadeId: 'atv-quadro-freio',
-		sprintId: 'spr-2026-2',
-	},
-	{
-		id: 'aloc-spr-2026-2-bancada',
-		atividadeId: 'atv-quadro-bancada',
-		sprintId: 'spr-2026-2',
-	},
-	{
-		id: 'aloc-spr-2026-2-telemetria',
-		atividadeId: 'atv-quadro-telemetria',
-		sprintId: 'spr-2026-2',
-	},
-	{
-		id: 'aloc-spr-2026-1-bateria',
-		atividadeId: 'atv-quadro-bateria',
-		sprintId: 'spr-2026-1',
-		resultado: 'nao-concluida',
-	},
-]
+/**
+ * Alocações da demonstração. As fechadas preservam o resultado e o fechamento
+ * (autor, motivo, estado, prazo e destino), inclusive as retiradas anteriores.
+ */
+function alocacoesDemo(fonte: FonteEquipeBacklog): AlocacaoArmazenada[] {
+	const nomeDaPessoa = (id: string) =>
+		fonte.integrantes.find((item) => item.id === id)?.nome ?? id
+	return [
+		{
+			id: 'aloc-spr-2026-2-suspensao',
+			atividadeId: 'atv-quadro-suspensao',
+			sprintId: 'spr-2026-2',
+		},
+		{
+			id: 'aloc-spr-2026-2-carenagem',
+			atividadeId: 'atv-quadro-carenagem',
+			sprintId: 'spr-2026-2',
+		},
+		{
+			id: 'aloc-spr-2026-2-chicote',
+			atividadeId: 'atv-quadro-chicote',
+			sprintId: 'spr-2026-2',
+		},
+		{
+			id: 'aloc-spr-2026-2-freio',
+			atividadeId: 'atv-quadro-freio',
+			sprintId: 'spr-2026-2',
+		},
+		{
+			id: 'aloc-spr-2026-2-bancada',
+			atividadeId: 'atv-quadro-bancada',
+			sprintId: 'spr-2026-2',
+		},
+		{
+			id: 'aloc-spr-2026-2-telemetria',
+			atividadeId: 'atv-quadro-telemetria',
+			sprintId: 'spr-2026-2',
+		},
+		{
+			id: 'aloc-spr-2026-1-bateria',
+			atividadeId: 'atv-quadro-bateria',
+			sprintId: 'spr-2026-1',
+			resultado: 'nao-concluida',
+			fechamento: {
+				em: '2026-11-02T21:05:00.000Z',
+				estadoNoMomento: 'pausada',
+				prazo: '2026-10-30',
+				motivo: 'Sprint encerrada com a atividade pendente.',
+				autorId: 'bruno',
+				autorNome: nomeDaPessoa('bruno'),
+				contexto: 'encerramento-sprint',
+			},
+		},
+		{
+			// Retirada passada: a bancada saiu da Sprint 2026.1 para a 2026.2,
+			// preservando origem, estado e prazo. Alimenta o resultado histórico.
+			id: 'aloc-spr-2026-1-bancada',
+			atividadeId: 'atv-quadro-bancada',
+			sprintId: 'spr-2026-1',
+			resultado: 'nao-concluida',
+			fechamento: {
+				em: '2026-10-29T18:40:00.000Z',
+				estadoNoMomento: 'nao-iniciada',
+				prazo: '2026-12-04',
+				motivo: 'Frente adiada para a Sprint 2026.2.',
+				autorId: 'bruno',
+				autorNome: nomeDaPessoa('bruno'),
+				contexto: 'retirada-sprint',
+				destino: { tipo: 'sprint', sprintId: 'spr-2026-2' },
+			},
+		},
+		{
+			// Retirada passada da própria Sprint em andamento: o cronograma
+			// voltou ao Backlog e aparece separado de "não concluída".
+			id: 'aloc-spr-2026-2-cronograma-testes',
+			atividadeId: 'atv-cronograma-testes',
+			sprintId: 'spr-2026-2',
+			resultado: 'nao-concluida',
+			fechamento: {
+				em: '2026-11-25T17:10:00.000Z',
+				estadoNoMomento: 'nao-iniciada',
+				prazo: '2026-12-15',
+				motivo: 'Retirada para revisar o escopo antes de retomar.',
+				autorId: 'bruno',
+				autorNome: nomeDaPessoa('bruno'),
+				contexto: 'retirada-sprint',
+				destino: { tipo: 'backlog' },
+			},
+		},
+	]
+}
 
 /** Semente única do módulo: Backlog, Quadro, Sprints e Alocações. */
 export function criarSeedQuadro(fonte: FonteEquipeBacklog): QuadroArmazenado {
+	const nomeDaPessoa = (id: string) =>
+		fonte.integrantes.find((item) => item.id === id)?.nome ?? id
+	const retirada = (
+		atividadeId: string,
+		motivo: string,
+		em: string,
+		destino: DestinoPendencia,
+	): RegistroArmazenado => ({
+		id: `reg-${atividadeId}-retirada`,
+		de: 'nao-iniciada',
+		para: 'nao-iniciada',
+		motivo,
+		autorId: 'bruno',
+		autorNome: nomeDaPessoa('bruno'),
+		em,
+		contexto: 'retirada-sprint',
+		resultado: 'nao-concluida',
+		destino,
+	})
 	const atividades = [
 		...criarSeedBacklog(fonte),
 		...atividadesDoQuadro(fonte),
-	]
+	].map((atividade) => {
+		if (atividade.id === 'atv-cronograma-testes')
+			return {
+				...atividade,
+				historico: [
+					retirada(
+						atividade.id,
+						'Retirada para revisar o escopo antes de retomar.',
+						'2026-11-25T17:10:00.000Z',
+						{ tipo: 'backlog' },
+					),
+				],
+			}
+		if (atividade.id === 'atv-quadro-bancada')
+			return {
+				...atividade,
+				historico: [
+					retirada(
+						atividade.id,
+						'Frente adiada para a Sprint 2026.2.',
+						'2026-10-29T18:40:00.000Z',
+						{ tipo: 'sprint', sprintId: 'spr-2026-2' },
+					),
+					...atividade.historico,
+				],
+			}
+		return atividade
+	})
+	const alocacoes = alocacoesDemo(fonte)
 	const ids = new Set(atividades.map((item) => item.id))
 	return {
 		atividades,
 		sprints: SPRINTS_DEMO.map((sprint) => ({ ...sprint })),
-		alocacoes: ALOCACOES_DEMO.filter(
-			(alocacao) =>
-				ids.has(alocacao.atividadeId) &&
-				SPRINTS_DEMO.some((sprint) => sprint.id === alocacao.sprintId),
-		).map((alocacao) => ({ ...alocacao })),
+		alocacoes: alocacoes
+			.filter(
+				(alocacao) =>
+					ids.has(alocacao.atividadeId) &&
+					SPRINTS_DEMO.some(
+						(sprint) => sprint.id === alocacao.sprintId,
+					),
+			)
+			.map((alocacao) => ({ ...alocacao })),
 	}
 }

@@ -103,7 +103,7 @@ export function SprintsSomenteLeitura() {
 			<span>
 				Modo consulta: seu perfil pode abrir os detalhes das sprints e
 				consultar as atividades alocadas, mas não pode criar, editar,
-				iniciar ou alocar.
+				iniciar, alocar, retirar ou encerrar.
 			</span>
 		</p>
 	)
