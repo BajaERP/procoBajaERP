@@ -2,8 +2,6 @@ import type { UserRole } from '../../contexts/AuthContext'
 
 export type Estimativa = 1 | 2 | 3 | 5 | 8 | 13 | 21
 
-export const ESTIMATIVAS: readonly Estimativa[] = [1, 2, 3, 5, 8, 13, 21]
-
 export type Prioridade = 'BAIXA' | 'MEDIA' | 'ALTA' | 'URGENTE'
 
 export const PRIORIDADES: readonly Prioridade[] = [
@@ -13,6 +11,82 @@ export const PRIORIDADES: readonly Prioridade[] = [
 	'URGENTE',
 ]
 
+export const ESTIMATIVAS: readonly Estimativa[] = [1, 2, 3, 5, 8, 13, 21]
+
+/** Estado de trabalho atual da Atividade no Quadro. */
+export type EstadoAtividade =
+	'nao-iniciada' | 'em-andamento' | 'pausada' | 'concluida'
+
+export const ESTADOS_ATIVIDADE: readonly EstadoAtividade[] = [
+	'nao-iniciada',
+	'em-andamento',
+	'pausada',
+	'concluida',
+]
+
+export const ROTULOS_ESTADO: Record<EstadoAtividade, string> = {
+	'nao-iniciada': 'Não iniciada',
+	'em-andamento': 'Em andamento',
+	pausada: 'Pausada',
+	concluida: 'Concluída',
+}
+
+export type SituacaoSprint = 'planejada' | 'em-andamento' | 'encerrada'
+
+/**
+ * Sprint mínima para o Quadro e para as telas de Sprints da lane 3.
+ * `inicioPlanejado` e `fimPlanejado` são datas ISO (`aaaa-mm-dd`);
+ * `inicioEfetivo` e `fimEfetivo` são instantes ISO completos.
+ * Duração, alertas e ciclo de vida completo pertencem à issue #98.
+ */
+export interface Sprint {
+	id: string
+	nome: string
+	situacao: SituacaoSprint
+	inicioPlanejado: string
+	fimPlanejado: string
+	inicioEfetivo?: string | null
+	fimEfetivo?: string | null
+}
+
+/**
+ * Resultado histórico de uma Alocação, gravado no encerramento da Sprint.
+ * `nao-concluida` não pode ser reescrito pelo Quadro.
+ */
+export type ResultadoAlocacao = 'concluida' | 'nao-concluida'
+
+/**
+ * Vínculo entre uma Atividade e uma Sprint. Uma Atividade tem no máximo uma
+ * Alocação vigente; planejamento, retirada e encerramento pertencem às issues
+ * #98 e #141.
+ */
+export interface Alocacao {
+	id: string
+	atividadeId: string
+	sprintId: string
+	resultado?: ResultadoAlocacao
+}
+
+export type ContextoRegistroAndamento = 'quadro' | 'encerramento-sprint'
+
+/**
+ * Entrada do histórico de andamento. `de` é `null` quando a Atividade ainda
+ * não tinha estado registrado. No encerramento da Sprint o estado de trabalho
+ * é preservado, então `para` repete `de` e `resultado` registra a decisão.
+ * `autorNome` é denormalizado para não depender da lista de pessoas ativas.
+ */
+export interface RegistroAndamento {
+	id: string
+	de: EstadoAtividade | null
+	para: EstadoAtividade
+	motivo?: string
+	autorId: string
+	autorNome: string
+	em: string
+	contexto: ContextoRegistroAndamento
+	resultado?: ResultadoAlocacao
+}
+
 export interface CapacidadesBacklog {
 	consultar: boolean
 	criar: boolean
@@ -20,9 +94,23 @@ export interface CapacidadesBacklog {
 	arquivar: boolean
 }
 
-export interface CapacidadesAtividade {
+/** Capacidades de planejamento usadas pelo Backlog. */
+export interface CapacidadesBacklogAtividade {
 	editar: boolean
 	arquivar: boolean
+}
+
+/** Capacidades completas de uma Atividade concreta. */
+export interface CapacidadesAtividade extends CapacidadesBacklogAtividade {
+	atualizarAndamento: boolean
+	reabrir: boolean
+}
+
+/** Capacidades gerais do perfil no Quadro. */
+export interface CapacidadesQuadro {
+	consultar: boolean
+	atualizarAndamento: boolean
+	reabrir: boolean
 }
 
 export interface OpcaoResumo {
@@ -65,8 +153,19 @@ export interface Atividade {
 	estimativa: Estimativa | null
 	arquivada: boolean
 	arquivamento?: ArquivamentoAtividade | null
+	estado: EstadoAtividade
+	historico: RegistroAndamento[]
+	/** Alocação vigente; `null` quando a Atividade está no Backlog. */
+	alocacao: Alocacao | null
+	/** Dados da Sprint da Alocação vigente, quando houver. */
+	sprint: Sprint | null
 	criadaEm: string
 	atualizadaEm: string
+}
+
+/** Atividade já resolvida para o perfil atual, com as capacidades calculadas. */
+export interface AtividadeNoQuadro extends Atividade {
+	capacidades: CapacidadesAtividade
 }
 
 export interface OpcoesBacklog {
@@ -114,9 +213,37 @@ export interface AtorBacklog {
 	subsistemaId: string | null
 }
 
+export interface FiltrosQuadro {
+	subsistemaId?: string
+	responsavelId?: string
+}
+
+export interface OpcoesQuadro {
+	capacidades: CapacidadesQuadro
+	/** Filtros, leitura e detalhe. */
+	consulta: EscopoOpcoes
+	/** Sprint em andamento no momento da consulta, quando houver. */
+	sprint: Sprint | null
+}
+
+export interface QuadroService {
+	opcoesQuadro(): Promise<OpcoesQuadro>
+	listarQuadro(filtros: FiltrosQuadro): Promise<AtividadeNoQuadro[]>
+	obterQuadro(id: string): Promise<AtividadeNoQuadro>
+	transicionar(
+		id: string,
+		para: EstadoAtividade,
+		motivo?: string,
+	): Promise<AtividadeNoQuadro>
+	simularFalhaNaProximaConsulta?(): void | Promise<void>
+	restaurarDadosDemo?(): void | Promise<void>
+}
+
 export interface BacklogService {
 	opcoes(): Promise<OpcoesBacklog>
-	capacidadesDaAtividade(atividadeId: string): Promise<CapacidadesAtividade>
+	capacidadesDaAtividade(
+		atividadeId: string,
+	): Promise<CapacidadesBacklogAtividade>
 	opcoesEdicao(atividadeId: string): Promise<EscopoOpcoes>
 	listar(filtros: FiltrosBacklog): Promise<Atividade[]>
 	obter(id: string): Promise<Atividade>

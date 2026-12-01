@@ -6,7 +6,7 @@ import {
 } from '../../../services/atividades/datas'
 import type {
 	Atividade,
-	CapacidadesAtividade,
+	CapacidadesBacklogAtividade,
 	OpcoesBacklog,
 } from '../../../services/atividades/tipos'
 
@@ -42,7 +42,7 @@ export function DetalheAtividade({
 }: {
 	atividade: Atividade
 	opcoes: OpcoesBacklog
-	capacidades: CapacidadesAtividade
+	capacidades: CapacidadesBacklogAtividade
 	onClose: () => void
 	onEditar?: () => void
 	onArquivar?: () => void

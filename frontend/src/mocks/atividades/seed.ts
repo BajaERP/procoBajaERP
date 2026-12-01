@@ -1,4 +1,11 @@
-import type { Estimativa, Prioridade } from '../../services/atividades/tipos.ts'
+import type {
+	ContextoRegistroAndamento,
+	EstadoAtividade,
+	Estimativa,
+	Prioridade,
+	ResultadoAlocacao,
+	SituacaoSprint,
+} from '../../services/atividades/tipos.ts'
 import type { Integrante, SubsistemaDemo } from '../../services/equipeTypes.ts'
 import { createDemoStore } from '../equipeStore.ts'
 
@@ -33,8 +40,50 @@ export interface AtividadeArmazenada {
 	estimativa: Estimativa | null
 	arquivada: boolean
 	arquivamento?: ArquivamentoArmazenado | null
+	estado: EstadoAtividade
+	historico: RegistroArmazenado[]
+	/** Alocação vigente, quando a Atividade saiu do Backlog. */
+	alocacaoId?: string | null
 	criadaEm: string
 	atualizadaEm: string
+}
+
+/** Registro de andamento congelado no store demonstrativo. */
+export interface RegistroArmazenado {
+	id: string
+	de: EstadoAtividade | null
+	para: EstadoAtividade
+	motivo?: string
+	autorId: string
+	autorNome: string
+	em: string
+	contexto: ContextoRegistroAndamento
+	resultado?: ResultadoAlocacao
+}
+
+/** Sprint do store demonstrativo. O ciclo completo pertence à issue #98. */
+export interface SprintArmazenada {
+	id: string
+	nome: string
+	situacao: SituacaoSprint
+	inicioPlanejado: string
+	fimPlanejado: string
+	inicioEfetivo?: string | null
+	fimEfetivo?: string | null
+}
+
+/** Vínculo entre Atividade e Sprint. Uma única Alocação vigente por Atividade. */
+export interface AlocacaoArmazenada {
+	id: string
+	atividadeId: string
+	sprintId: string
+	resultado?: ResultadoAlocacao
+}
+
+export interface QuadroArmazenado {
+	atividades: AtividadeArmazenada[]
+	sprints: SprintArmazenada[]
+	alocacoes: AlocacaoArmazenada[]
 }
 
 export function fonteEquipeDemo(): FonteEquipeBacklog {
@@ -64,7 +113,10 @@ export function criarSeedBacklog(
 		em,
 	})
 
-	const atividades: Omit<AtividadeArmazenada, 'prioridade'>[] = [
+	const atividades: Omit<
+		AtividadeArmazenada,
+		'estado' | 'historico' | 'alocacaoId' | 'prioridade'
+	>[] = [
 		{
 			id: 'atv-suspensao-dianteira',
 			titulo: 'Revisar geometria da suspensão dianteira',
@@ -208,5 +260,320 @@ export function criarSeedBacklog(
 
 	return atividades
 		.filter((atividade) => atividade.subsistemaIds.length > 0)
-		.map((atividade) => ({ ...atividade, prioridade: 'MEDIA' }))
+		.map((atividade) => ({
+			...atividade,
+			prioridade: 'MEDIA' as const,
+			estado: 'nao-iniciada' as EstadoAtividade,
+			historico: [],
+			alocacaoId: null,
+		}))
+}
+
+const SPRINTS_DEMO: SprintArmazenada[] = [
+	{
+		id: 'spr-2026-1',
+		nome: 'Sprint 2026.1',
+		situacao: 'encerrada',
+		inicioPlanejado: '2026-10-19',
+		fimPlanejado: '2026-11-02',
+		inicioEfetivo: '2026-10-19T12:00:00.000Z',
+		fimEfetivo: '2026-11-02T21:00:00.000Z',
+	},
+	{
+		id: 'spr-2026-2',
+		nome: 'Sprint 2026.2',
+		situacao: 'em-andamento',
+		inicioPlanejado: '2026-11-16',
+		fimPlanejado: '2026-12-01',
+		inicioEfetivo: '2026-11-16T12:00:00.000Z',
+		fimEfetivo: null,
+	},
+]
+
+/**
+ * Atividades já alocadas, que saem do Backlog e alimentam o Quadro. A
+ * distribuição cobre os quatro estados, uma Atividade compartilhada, um
+ * responsável de fora dos subsistemas e o resultado preservado de uma Sprint
+ * encerrada.
+ */
+function atividadesDoQuadro(fonte: FonteEquipeBacklog): AtividadeArmazenada[] {
+	const subsistemaExiste = (id: string) =>
+		fonte.subsistemas.some((item) => item.id === id)
+	const pessoaAtiva = (id: string) =>
+		fonte.integrantes.some((item) => item.id === id && item.ativo)
+	const nomeDaPessoa = (id: string) =>
+		fonte.integrantes.find((item) => item.id === id)?.nome ?? id
+	const subsistemas = (...ids: string[]) => ids.filter(subsistemaExiste)
+	const responsaveis = (...ids: string[]) => ids.filter(pessoaAtiva)
+	const registro = (
+		id: string,
+		autorId: string,
+		de: EstadoAtividade | null,
+		para: EstadoAtividade,
+		em: string,
+		extras: {
+			motivo?: string
+			contexto?: ContextoRegistroAndamento
+			resultado?: ResultadoAlocacao
+		} = {},
+	): RegistroArmazenado => ({
+		id,
+		de,
+		para,
+		autorId,
+		autorNome: nomeDaPessoa(autorId),
+		em,
+		contexto: extras.contexto ?? 'quadro',
+		...(extras.motivo ? { motivo: extras.motivo } : {}),
+		...(extras.resultado ? { resultado: extras.resultado } : {}),
+	})
+
+	const atividades: Omit<AtividadeArmazenada, 'prioridade'>[] = [
+		{
+			id: 'atv-quadro-suspensao',
+			titulo: 'Montar suspensão dianteira',
+			descricao:
+				'Montagem inicial da suspensão dianteira para a primeira bateria de testes.',
+			subsistemaIds: subsistemas('chassi'),
+			responsavelIds: responsaveis('elisa'),
+			prazo: '2026-11-27',
+			estimativa: 8,
+			arquivada: false,
+			arquivamento: null,
+			estado: 'nao-iniciada',
+			historico: [],
+			alocacaoId: 'aloc-spr-2026-2-suspensao',
+			criadaEm: '2026-11-12T13:10:00.000Z',
+			atualizadaEm: '2026-11-16T12:00:00.000Z',
+		},
+		{
+			id: 'atv-quadro-carenagem',
+			titulo: 'Fixar carenagem aerodinâmica',
+			descricao:
+				'Atividade compartilhada entre Chassi e Projeto para alinhar fixações.',
+			subsistemaIds: subsistemas('chassi', 'projeto'),
+			responsavelIds: responsaveis('diego', 'isabela'),
+			prazo: '2026-11-30',
+			estimativa: 13,
+			arquivada: false,
+			arquivamento: null,
+			estado: 'em-andamento',
+			historico: [
+				registro(
+					'reg-carenagem-inicio',
+					'diego',
+					'nao-iniciada',
+					'em-andamento',
+					'2026-11-18T13:00:00.000Z',
+				),
+			],
+			alocacaoId: 'aloc-spr-2026-2-carenagem',
+			criadaEm: '2026-11-14T11:05:00.000Z',
+			atualizadaEm: '2026-11-18T13:00:00.000Z',
+		},
+		{
+			id: 'atv-quadro-chicote',
+			titulo: 'Revisar chicote do painel',
+			descricao:
+				'Elisa, do Chassi, acompanha a revisão conduzida pela Elétrica.',
+			subsistemaIds: subsistemas('eletrica'),
+			responsavelIds: responsaveis('elisa'),
+			prazo: '2026-11-25',
+			estimativa: 3,
+			arquivada: false,
+			arquivamento: null,
+			estado: 'pausada',
+			historico: [
+				registro(
+					'reg-chicote-inicio',
+					'gabriel',
+					'nao-iniciada',
+					'em-andamento',
+					'2026-11-19T12:30:00.000Z',
+				),
+				registro(
+					'reg-chicote-pausa',
+					'elisa',
+					'em-andamento',
+					'pausada',
+					'2026-11-21T18:10:00.000Z',
+				),
+			],
+			alocacaoId: 'aloc-spr-2026-2-chicote',
+			criadaEm: '2026-11-18T09:30:00.000Z',
+			atualizadaEm: '2026-11-21T18:10:00.000Z',
+		},
+		{
+			id: 'atv-quadro-freio',
+			titulo: 'Dimensionar freio de estacionamento',
+			subsistemaIds: subsistemas('chassi'),
+			responsavelIds: responsaveis('diego'),
+			prazo: '2026-11-21',
+			estimativa: 5,
+			arquivada: false,
+			arquivamento: null,
+			estado: 'concluida',
+			historico: [
+				registro(
+					'reg-freio-inicio',
+					'diego',
+					'nao-iniciada',
+					'em-andamento',
+					'2026-11-17T12:00:00.000Z',
+				),
+				registro(
+					'reg-freio-conclusao',
+					'diego',
+					'em-andamento',
+					'concluida',
+					'2026-11-20T19:40:00.000Z',
+				),
+			],
+			alocacaoId: 'aloc-spr-2026-2-freio',
+			criadaEm: '2026-11-08T12:20:00.000Z',
+			atualizadaEm: '2026-11-20T19:40:00.000Z',
+		},
+		{
+			id: 'atv-quadro-bancada',
+			titulo: 'Montar bancada de testes',
+			descricao:
+				'Bancada compartilhada entre Projeto e Elétrica para validar sensores.',
+			subsistemaIds: subsistemas('projeto', 'eletrica'),
+			responsavelIds: responsaveis('isabela', 'helena'),
+			prazo: '2026-12-04',
+			estimativa: 8,
+			arquivada: false,
+			arquivamento: null,
+			estado: 'pausada',
+			historico: [
+				registro(
+					'reg-bancada-inicio',
+					'isabela',
+					'nao-iniciada',
+					'em-andamento',
+					'2026-11-20T12:00:00.000Z',
+				),
+				registro(
+					'reg-bancada-pausa',
+					'helena',
+					'em-andamento',
+					'pausada',
+					'2026-11-24T20:15:00.000Z',
+				),
+			],
+			alocacaoId: 'aloc-spr-2026-2-bancada',
+			criadaEm: '2026-11-16T15:40:00.000Z',
+			atualizadaEm: '2026-11-24T20:15:00.000Z',
+		},
+		{
+			id: 'atv-quadro-telemetria',
+			titulo: 'Instalar telemetria no protótipo',
+			subsistemaIds: subsistemas('eletrica'),
+			responsavelIds: responsaveis('gabriel'),
+			prazo: '2026-12-08',
+			estimativa: 5,
+			arquivada: false,
+			arquivamento: null,
+			estado: 'nao-iniciada',
+			historico: [],
+			alocacaoId: 'aloc-spr-2026-2-telemetria',
+			criadaEm: '2026-11-17T09:15:00.000Z',
+			atualizadaEm: '2026-11-17T09:15:00.000Z',
+		},
+		{
+			id: 'atv-quadro-bateria',
+			titulo: 'Substituir bateria principal',
+			descricao:
+				'Pendência da Sprint encerrada, preservada no Quadro com o resultado original.',
+			subsistemaIds: subsistemas('eletrica'),
+			responsavelIds: responsaveis('gabriel'),
+			prazo: '2026-10-30',
+			estimativa: 2,
+			arquivada: false,
+			arquivamento: null,
+			estado: 'pausada',
+			historico: [
+				registro(
+					'reg-bateria-inicio',
+					'gabriel',
+					'nao-iniciada',
+					'em-andamento',
+					'2026-10-20T13:20:00.000Z',
+				),
+				registro(
+					'reg-bateria-encerramento',
+					'bruno',
+					'pausada',
+					'pausada',
+					'2026-11-02T21:05:00.000Z',
+					{
+						motivo: 'Sprint encerrada com a atividade pendente.',
+						contexto: 'encerramento-sprint',
+						resultado: 'nao-concluida',
+					},
+				),
+			],
+			alocacaoId: 'aloc-spr-2026-1-bateria',
+			criadaEm: '2026-10-14T10:00:00.000Z',
+			atualizadaEm: '2026-11-02T21:05:00.000Z',
+		},
+	]
+	return atividades.map((atividade) => ({ ...atividade, prioridade: 'MEDIA' }))
+}
+
+const ALOCACOES_DEMO: AlocacaoArmazenada[] = [
+	{
+		id: 'aloc-spr-2026-2-suspensao',
+		atividadeId: 'atv-quadro-suspensao',
+		sprintId: 'spr-2026-2',
+	},
+	{
+		id: 'aloc-spr-2026-2-carenagem',
+		atividadeId: 'atv-quadro-carenagem',
+		sprintId: 'spr-2026-2',
+	},
+	{
+		id: 'aloc-spr-2026-2-chicote',
+		atividadeId: 'atv-quadro-chicote',
+		sprintId: 'spr-2026-2',
+	},
+	{
+		id: 'aloc-spr-2026-2-freio',
+		atividadeId: 'atv-quadro-freio',
+		sprintId: 'spr-2026-2',
+	},
+	{
+		id: 'aloc-spr-2026-2-bancada',
+		atividadeId: 'atv-quadro-bancada',
+		sprintId: 'spr-2026-2',
+	},
+	{
+		id: 'aloc-spr-2026-2-telemetria',
+		atividadeId: 'atv-quadro-telemetria',
+		sprintId: 'spr-2026-2',
+	},
+	{
+		id: 'aloc-spr-2026-1-bateria',
+		atividadeId: 'atv-quadro-bateria',
+		sprintId: 'spr-2026-1',
+		resultado: 'nao-concluida',
+	},
+]
+
+/** Semente única do módulo: Backlog, Quadro, Sprints e Alocações. */
+export function criarSeedQuadro(fonte: FonteEquipeBacklog): QuadroArmazenado {
+	const atividades = [
+		...criarSeedBacklog(fonte),
+		...atividadesDoQuadro(fonte),
+	]
+	const ids = new Set(atividades.map((item) => item.id))
+	return {
+		atividades,
+		sprints: SPRINTS_DEMO.map((sprint) => ({ ...sprint })),
+		alocacoes: ALOCACOES_DEMO.filter(
+			(alocacao) =>
+				ids.has(alocacao.atividadeId) &&
+				SPRINTS_DEMO.some((sprint) => sprint.id === alocacao.sprintId),
+		).map((alocacao) => ({ ...alocacao })),
+	}
 }

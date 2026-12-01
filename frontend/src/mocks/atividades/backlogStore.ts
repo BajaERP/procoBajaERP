@@ -4,22 +4,35 @@ import {
 	ErroValidacao,
 } from '../../services/atividades/erros.ts'
 import {
-	atividadeVisivelPara,
+	MOTIVO_MAXIMO,
+	capacidadesCompletas,
 	capacidadesDaAtividade as capacidadesDaAtividadePara,
 	capacidadesPorPerfil,
+	capacidadesQuadroPorPerfil,
+	atividadeVisivelPara,
 	filtrarBacklog,
+	filtrarQuadro,
 	podeCriarAtividade,
+	transicaoPermitida,
 	validarAtividade,
 } from '../../services/atividades/regras.ts'
+import { ROTULOS_ESTADO } from '../../services/atividades/tipos.ts'
 import type {
 	AlteracaoAtividade,
 	Atividade,
+	AtividadeNoQuadro,
 	AtorBacklog,
 	CapacidadesAtividade,
+	CapacidadesBacklogAtividade,
+	EstadoAtividade,
 	EscopoOpcoes,
 	FiltrosBacklog,
+	FiltrosQuadro,
 	NovaAtividade,
 	OpcoesBacklog,
+	OpcoesQuadro,
+	Prioridade,
+	RegistroAndamento,
 } from '../../services/atividades/tipos.ts'
 import {
 	pessoaDaFonte,
@@ -27,20 +40,29 @@ import {
 	escopoCriacao,
 	escopoEdicao,
 } from './escopo.ts'
-import { criarSeedBacklog, fonteEquipeDemo } from './seed.ts'
-import type { AtividadeArmazenada, FonteEquipeBacklog } from './seed.ts'
+import { criarSeedQuadro, fonteEquipeDemo } from './seed.ts'
+import type {
+	AtividadeArmazenada,
+	FonteEquipeBacklog,
+	QuadroArmazenado,
+} from './seed.ts'
 
 export interface BacklogStoreOpcoes {
 	fonteEquipe: () => FonteEquipeBacklog
 	agora?: () => Date
 }
 
+/**
+ * Fonte única de verdade do módulo demonstrativo: Backlog, Quadro, estado de
+ * trabalho, histórico e Alocação vigente vivem aqui. Arquivar no Backlog e
+ * mover no Quadro enxergam o mesmo dado.
+ */
 export interface BacklogStore {
 	opcoes(ator: AtorBacklog | null): OpcoesBacklog
 	capacidadesDaAtividade(
 		ator: AtorBacklog | null,
 		atividadeId: string,
-	): CapacidadesAtividade
+	): CapacidadesBacklogAtividade
 	opcoesEdicao(ator: AtorBacklog | null, atividadeId: string): EscopoOpcoes
 	listar(ator: AtorBacklog | null, filtros: FiltrosBacklog): Atividade[]
 	obter(ator: AtorBacklog | null, id: string): Atividade
@@ -51,6 +73,18 @@ export interface BacklogStore {
 		alteracoes: AlteracaoAtividade,
 	): Atividade
 	arquivar(ator: AtorBacklog | null, id: string, motivo: string): void
+	opcoesQuadro(ator: AtorBacklog | null): OpcoesQuadro
+	listarQuadro(
+		ator: AtorBacklog | null,
+		filtros: FiltrosQuadro,
+	): AtividadeNoQuadro[]
+	obterQuadro(ator: AtorBacklog | null, id: string): AtividadeNoQuadro
+	transicionar(
+		ator: AtorBacklog | null,
+		id: string,
+		para: EstadoAtividade,
+		motivo?: string,
+	): AtividadeNoQuadro
 	simularFalhaNaProximaConsulta(): void
 	restaurar(): void
 }
@@ -74,7 +108,15 @@ function normalizarNova(entrada: NovaAtividade): NovaAtividade {
 function paraAtividade(
 	atividade: AtividadeArmazenada,
 	fonte: FonteEquipeBacklog,
+	dados: QuadroArmazenado,
 ): Atividade {
+	const alocacao = atividade.alocacaoId
+		? (dados.alocacoes.find((item) => item.id === atividade.alocacaoId) ??
+			null)
+		: null
+	const sprint = alocacao
+		? (dados.sprints.find((item) => item.id === alocacao.sprintId) ?? null)
+		: null
 	return {
 		id: atividade.id,
 		titulo: atividade.titulo,
@@ -84,19 +126,23 @@ function paraAtividade(
 			pessoaDaFonte(fonte, id),
 		),
 		prazo: atividade.prazo,
-		prioridade: atividade.prioridade,
+		prioridade: atividade.prioridade ?? 'MEDIA',
 		estimativa: atividade.estimativa,
 		arquivada: atividade.arquivada,
 		arquivamento: atividade.arquivamento
 			? { ...atividade.arquivamento }
 			: null,
+		estado: atividade.estado,
+		historico: atividade.historico.map((registro) => ({ ...registro })),
+		alocacao: alocacao ? { ...alocacao } : null,
+		sprint: sprint ? { ...sprint } : null,
 		criadaEm: atividade.criadaEm,
 		atualizadaEm: atividade.atualizadaEm,
 	}
 }
 
 export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
-	let atividades = criarSeedBacklog(opcoes.fonteEquipe())
+	let dados = criarSeedQuadro(opcoes.fonteEquipe())
 	let falharNaProximaConsulta = false
 
 	const agora = () => (opcoes.agora ?? (() => new Date()))().toISOString()
@@ -114,7 +160,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 	}
 
 	function encontrar(id: string): AtividadeArmazenada {
-		const atividade = atividades.find((item) => item.id === id)
+		const atividade = dados.atividades.find((item) => item.id === id)
 		if (!atividade)
 			throw new ErroConflito('A atividade não foi encontrada.')
 		return atividade
@@ -131,10 +177,38 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				.map((item) => item.id),
 		)
 		return atividadeVisivelPara(
-			paraAtividade(atividade, fonte),
+			paraAtividade(atividade, fonte, dados),
 			ator,
 			ativos,
 		)
+	}
+
+	function comCapacidades(
+		atividade: Atividade,
+		ator: AtorBacklog,
+	): AtividadeNoQuadro {
+		return {
+			...atividade,
+			capacidades: capacidadesCompletas(ator, {
+				subsistemaIds: atividade.subsistemaIds,
+				arquivada: atividade.arquivada,
+				responsaveis: atividade.responsaveis,
+				sprintEncerrada: atividade.sprint?.situacao === 'encerrada',
+			}),
+		}
+	}
+
+	function exigirVisivel(
+		id: string,
+		ator: AtorBacklog,
+		fonte: FonteEquipeBacklog,
+	): AtividadeArmazenada {
+		const atividade = encontrar(id)
+		if (!visivel(atividade, ator, fonte))
+			throw new ErroPermissao(
+				'Esta atividade não está disponível para o seu perfil.',
+			)
+		return atividade
 	}
 
 	function contextoValidacao(
@@ -155,6 +229,39 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 		}
 	}
 
+	function atualizarEstado(
+		existente: AtividadeArmazenada,
+		para: EstadoAtividade,
+		ator: AtorBacklog,
+		motivo?: string,
+	) {
+		const em = agora()
+		const fonte = opcoes.fonteEquipe()
+		const registro: RegistroAndamento = {
+			id: `reg-${crypto.randomUUID()}`,
+			de: existente.estado,
+			para,
+			autorId: ator.id,
+			autorNome: pessoaDaFonte(fonte, ator.id).nome,
+			em,
+			contexto: 'quadro',
+			...(motivo ? { motivo } : {}),
+		}
+		dados = {
+			...dados,
+			atividades: dados.atividades.map((item) =>
+				item.id === existente.id
+					? {
+							...item,
+							estado: para,
+							historico: [...item.historico, registro],
+							atualizadaEm: em,
+						}
+					: item,
+			),
+		}
+	}
+
 	return {
 		opcoes(ator) {
 			const atual = exigirAtor(ator)
@@ -168,21 +275,13 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 		capacidadesDaAtividade(ator, atividadeId) {
 			const atual = exigirAtor(ator)
 			const fonte = opcoes.fonteEquipe()
-			const atividade = encontrar(atividadeId)
-			if (!visivel(atividade, atual, fonte))
-				throw new ErroPermissao(
-					'Esta atividade não está disponível para o seu perfil.',
-				)
+			const atividade = exigirVisivel(atividadeId, atual, fonte)
 			return capacidadesDaAtividadePara(atual, atividade)
 		},
 		opcoesEdicao(ator, atividadeId) {
 			const atual = exigirAtor(ator)
 			const fonte = opcoes.fonteEquipe()
-			const atividade = encontrar(atividadeId)
-			if (!visivel(atividade, atual, fonte))
-				throw new ErroPermissao(
-					'Esta atividade não está disponível para o seu perfil.',
-				)
+			const atividade = exigirVisivel(atividadeId, atual, fonte)
 			return escopoEdicao(atual, fonte, atividade)
 		},
 		listar(ator, filtros) {
@@ -200,8 +299,10 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 					.map((item) => item.id),
 			)
 			return filtrarBacklog(
-				atividades
-					.map((atividade) => paraAtividade(atividade, fonte))
+				dados.atividades
+					// Atividade com Alocação vigente sai do Backlog.
+					.filter((atividade) => !atividade.alocacaoId)
+					.map((atividade) => paraAtividade(atividade, fonte, dados))
 					.filter((atividade) =>
 						atividadeVisivelPara(atividade, atual, ativos),
 					),
@@ -211,12 +312,8 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 		obter(ator, id) {
 			const atual = exigirAtor(ator)
 			const fonte = opcoes.fonteEquipe()
-			const atividade = encontrar(id)
-			if (!visivel(atividade, atual, fonte))
-				throw new ErroPermissao(
-					'Esta atividade não está disponível para o seu perfil.',
-				)
-			return paraAtividade(atividade, fonte)
+			const atividade = exigirVisivel(id, atual, fonte)
+			return paraAtividade(atividade, fonte, dados)
 		},
 		criar(ator, entrada) {
 			const atual = exigirAtor(ator)
@@ -225,33 +322,39 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 					'Seu perfil não pode criar atividades no backlog.',
 				)
 			const fonte = opcoes.fonteEquipe()
-			const dados = normalizarNova(entrada)
-			const erros = validarAtividade(dados, contextoValidacao(fonte))
+			const nova = normalizarNova(entrada)
+			const erros = validarAtividade(nova, contextoValidacao(fonte))
 			if (Object.keys(erros).length)
 				throw new ErroValidacao('Confira os campos indicados.', erros)
-			if (!podeCriarAtividade(atual, dados.subsistemaIds))
+			if (!podeCriarAtividade(atual, nova.subsistemaIds))
 				throw new ErroPermissao(
-					dados.subsistemaIds.length > 1
+					nova.subsistemaIds.length > 1
 						? 'Atividades compartilhadas são administradas apenas por Capitão ou Gestor.'
 						: 'Você só pode criar atividades do seu próprio subsistema.',
 				)
 			const em = agora()
 			const atividade: AtividadeArmazenada = {
 				id: `atv-${crypto.randomUUID()}`,
-				titulo: dados.titulo,
-				descricao: dados.descricao ?? undefined,
-				subsistemaIds: dados.subsistemaIds,
-				responsavelIds: dados.responsavelIds ?? [],
-				prazo: dados.prazo ?? null,
-				prioridade: dados.prioridade ?? 'MEDIA',
-				estimativa: dados.estimativa ?? null,
+				titulo: nova.titulo,
+				descricao: nova.descricao ?? undefined,
+				subsistemaIds: nova.subsistemaIds,
+				responsavelIds: nova.responsavelIds ?? [],
+				prazo: nova.prazo ?? null,
+				prioridade: nova.prioridade as Prioridade,
+				estimativa: nova.estimativa ?? null,
 				arquivada: false,
 				arquivamento: null,
+				estado: 'nao-iniciada',
+				historico: [],
+				alocacaoId: null,
 				criadaEm: em,
 				atualizadaEm: em,
 			}
-			atividades = [...atividades, atividade]
-			return paraAtividade(atividade, fonte)
+			dados = {
+				...dados,
+				atividades: [...dados.atividades, atividade],
+			}
+			return paraAtividade(atividade, fonte, dados)
 		},
 		editar(ator, id, alteracoes) {
 			const atual = exigirAtor(ator)
@@ -312,14 +415,17 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				subsistemaIds: proposta.subsistemaIds,
 				responsavelIds: proposta.responsavelIds ?? [],
 				prazo: proposta.prazo ?? null,
-				prioridade: proposta.prioridade ?? 'MEDIA',
+				prioridade: proposta.prioridade as Prioridade,
 				estimativa: proposta.estimativa ?? null,
 				atualizadaEm: agora(),
 			}
-			atividades = atividades.map((item) =>
-				item.id === id ? atualizada : item,
-			)
-			return paraAtividade(atualizada, fonte)
+			dados = {
+				...dados,
+				atividades: dados.atividades.map((item) =>
+					item.id === id ? atualizada : item,
+				),
+			}
+			return paraAtividade(atualizada, fonte, dados)
 		},
 		arquivar(ator, id, motivo) {
 			const atual = exigirAtor(ator)
@@ -342,29 +448,145 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 			const fonte = opcoes.fonteEquipe()
 			const autor = fonte.integrantes.find((item) => item.id === atual.id)
 			const em = agora()
-			atividades = atividades.map((item) =>
-				item.id === id
-					? {
-							...item,
-							arquivada: true,
-							arquivamento: {
-								motivo: texto,
-								autorId: atual.id,
-								autorNome:
-									autor?.nome ??
-									pessoaDaFonte(fonte, atual.id).nome,
-								em,
-							},
-							atualizadaEm: em,
-						}
-					: item,
+			dados = {
+				...dados,
+				atividades: dados.atividades.map((item) =>
+					item.id === id
+						? {
+								...item,
+								arquivada: true,
+								arquivamento: {
+									motivo: texto,
+									autorId: atual.id,
+									autorNome:
+										autor?.nome ??
+										pessoaDaFonte(fonte, atual.id).nome,
+									em,
+								},
+								atualizadaEm: em,
+							}
+						: item,
+				),
+			}
+		},
+		opcoesQuadro(ator) {
+			const atual = exigirAtor(ator)
+			const fonte = opcoes.fonteEquipe()
+			const sprint =
+				dados.sprints.find(
+					(item) => item.situacao === 'em-andamento',
+				) ?? null
+			return {
+				capacidades: capacidadesQuadroPorPerfil(atual.perfil),
+				consulta: escopoConsulta(atual, fonte),
+				sprint: sprint ? { ...sprint } : null,
+			}
+		},
+		listarQuadro(ator, filtros) {
+			const atual = exigirAtor(ator)
+			if (falharNaProximaConsulta) {
+				falharNaProximaConsulta = false
+				throw new Error(
+					'Não foi possível carregar o quadro demonstrativo.',
+				)
+			}
+			const fonte = opcoes.fonteEquipe()
+			const ativos = new Set(
+				fonte.subsistemas
+					.filter((item) => item.ativo)
+					.map((item) => item.id),
+			)
+			const itens = dados.atividades
+				.filter(
+					(atividade) =>
+						!atividade.arquivada && !!atividade.alocacaoId,
+				)
+				.map((atividade) => paraAtividade(atividade, fonte, dados))
+				.filter((atividade) =>
+					atividadeVisivelPara(atividade, atual, ativos),
+				)
+				.map((atividade) => comCapacidades(atividade, atual))
+			return filtrarQuadro(itens, filtros)
+		},
+		obterQuadro(ator, id) {
+			const atual = exigirAtor(ator)
+			const fonte = opcoes.fonteEquipe()
+			const atividade = exigirVisivel(id, atual, fonte)
+			if (atividade.arquivada)
+				throw new ErroConflito(
+					'Esta atividade está arquivada e não faz parte do Quadro.',
+				)
+			if (!atividade.alocacaoId)
+				throw new ErroConflito(
+					'Esta atividade não possui Alocação vigente e não está no Quadro.',
+				)
+			return comCapacidades(paraAtividade(atividade, fonte, dados), atual)
+		},
+		transicionar(ator, id, para, motivo) {
+			const atual = exigirAtor(ator)
+			const fonte = opcoes.fonteEquipe()
+			const existente = exigirVisivel(id, atual, fonte)
+			if (existente.arquivada)
+				throw new ErroConflito(
+					'Esta atividade está arquivada e não faz parte do Quadro.',
+				)
+			if (!existente.alocacaoId)
+				throw new ErroConflito(
+					'Esta atividade não possui Alocação vigente e não está no Quadro.',
+				)
+			const atividade = paraAtividade(existente, fonte, dados)
+			if (atividade.sprint?.situacao === 'encerrada')
+				throw new ErroConflito(
+					'O resultado gravado no encerramento da Sprint não pode ser alterado pelo Quadro.',
+				)
+			const capacidades = capacidadesCompletas(atual, atividade)
+			const exigeMotivo =
+				para === 'em-andamento' && atividade.estado === 'concluida'
+			if (exigeMotivo) {
+				if (!capacidades.reabrir)
+					throw new ErroPermissao(
+						'Reabrir uma atividade concluída é exclusivo de Capitão, Gestor ou do Líder do subsistema exclusivo.',
+					)
+			} else if (!capacidades.atualizarAndamento) {
+				throw new ErroPermissao(
+					'Seu perfil não pode atualizar o andamento desta atividade.',
+				)
+			}
+			if (atividade.estado === para)
+				throw new ErroConflito(
+					`A atividade já está em ${ROTULOS_ESTADO[para]}.`,
+				)
+			if (!transicaoPermitida(atividade.estado, para))
+				throw new ErroConflito(
+					`Transição inválida de ${ROTULOS_ESTADO[atividade.estado]} para ${ROTULOS_ESTADO[para]}.`,
+				)
+			if (exigeMotivo) {
+				const texto = (motivo ?? '').trim()
+				if (!texto)
+					throw new ErroValidacao('Informe o motivo da reabertura.', {
+						motivo: 'Informe o motivo da reabertura.',
+					})
+				if (texto.length > MOTIVO_MAXIMO)
+					throw new ErroValidacao(
+						`O motivo da reabertura deve ter até ${MOTIVO_MAXIMO} caracteres.`,
+						{
+							motivo: `O motivo da reabertura deve ter até ${MOTIVO_MAXIMO} caracteres.`,
+						},
+					)
+				atualizarEstado(existente, para, atual, texto)
+			} else {
+				atualizarEstado(existente, para, atual)
+			}
+			return comCapacidades(
+				paraAtividade(encontrar(id), fonte, dados),
+				atual,
 			)
 		},
 		simularFalhaNaProximaConsulta() {
 			falharNaProximaConsulta = true
 		},
 		restaurar() {
-			atividades = criarSeedBacklog(opcoes.fonteEquipe())
+			dados = criarSeedQuadro(opcoes.fonteEquipe())
 		},
 	}
 }

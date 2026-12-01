@@ -5,14 +5,18 @@ import type {
 	AlteracaoAtividade,
 	Atividade,
 	BacklogService,
-	CapacidadesAtividade,
 	CapacidadesBacklog,
+	CapacidadesBacklogAtividade,
 	EscopoOpcoes,
 	Estimativa,
+	EstadoAtividade,
 	FiltrosBacklog,
 	NovaAtividade,
 	OpcoesBacklog,
 	Prioridade,
+	RegistroAndamento,
+	ResultadoAlocacao,
+	SituacaoSprint,
 } from './tipos.ts'
 
 const api = createApiClient({
@@ -46,12 +50,42 @@ export interface ApiAtividade {
 	subsistemas: ApiResumo[]
 	responsaveis: ApiResponsavel[]
 	prazo: string | null
-	prioridade: Prioridade
+	prioridade?: Prioridade | null
 	estimativa: number | null
 	arquivada: boolean
 	arquivamento: ApiArquivamento | null
+	estado?: EstadoAtividade
+	historico?: ApiRegistroAndamento[]
+	alocacao?: ApiAlocacao | null
 	criadaEm: string
 	atualizadaEm: string
+}
+
+interface ApiRegistroAndamento {
+	id: number | string
+	de: EstadoAtividade | null
+	para: EstadoAtividade
+	motivo?: string | null
+	autor: ApiResumo | null
+	em: string
+	contexto: 'quadro' | 'encerramento-sprint'
+	resultado?: ResultadoAlocacao | null
+}
+
+interface ApiAlocacao {
+	id: number | string
+	atividadeId: number | string
+	sprintId: number | string
+	resultado?: ResultadoAlocacao | null
+	sprint?: {
+		id: number | string
+		nome: string
+		situacao: SituacaoSprint
+		inicioPlanejado: string
+		fimPlanejado: string
+		inicioEfetivo?: string | null
+		fimEfetivo?: string | null
+	} | null
 }
 
 interface ApiEscopoOpcoes {
@@ -107,8 +141,45 @@ export function mapAtividade(value: ApiAtividade): Atividade {
 					em: value.arquivamento.em,
 				}
 			: null,
+		estado: value.estado ?? 'nao-iniciada',
+		historico: (value.historico ?? []).map(mapRegistro),
+		alocacao: value.alocacao
+			? {
+					id: String(value.alocacao.id),
+					atividadeId: String(value.alocacao.atividadeId),
+					sprintId: String(value.alocacao.sprintId),
+					...(value.alocacao.resultado
+						? { resultado: value.alocacao.resultado }
+						: {}),
+				}
+			: null,
+		sprint: value.alocacao?.sprint
+			? {
+					id: String(value.alocacao.sprint.id),
+					nome: value.alocacao.sprint.nome,
+					situacao: value.alocacao.sprint.situacao,
+					inicioPlanejado: value.alocacao.sprint.inicioPlanejado,
+					fimPlanejado: value.alocacao.sprint.fimPlanejado,
+					inicioEfetivo: value.alocacao.sprint.inicioEfetivo ?? null,
+					fimEfetivo: value.alocacao.sprint.fimEfetivo ?? null,
+				}
+			: null,
 		criadaEm: value.criadaEm,
 		atualizadaEm: value.atualizadaEm,
+	}
+}
+
+function mapRegistro(value: ApiRegistroAndamento): RegistroAndamento {
+	return {
+		id: String(value.id),
+		de: value.de,
+		para: value.para,
+		...(value.motivo ? { motivo: value.motivo } : {}),
+		autorId: value.autor ? String(value.autor.id) : '',
+		autorNome: value.autor?.nome ?? '',
+		em: value.em,
+		contexto: value.contexto,
+		...(value.resultado ? { resultado: value.resultado } : {}),
 	}
 }
 
@@ -147,9 +218,9 @@ export const apiBacklogService: BacklogService = {
 	},
 	async capacidadesDaAtividade(
 		atividadeId: string,
-	): Promise<CapacidadesAtividade> {
+	): Promise<CapacidadesBacklogAtividade> {
 		try {
-			return await api.request<CapacidadesAtividade>(
+			return await api.request<CapacidadesBacklogAtividade>(
 				`/api/atividades/${id(atividadeId)}/capacidades`,
 			)
 		} catch (error) {

@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { DEMO_DATA_CHANGED, equipeService } from '../services/equipe'
 import { backlogService } from '../services/atividades/backlog'
+import { quadroService } from '../services/atividades/quadro'
 import {
 	chooseDemoIdentity,
 	identitiesForPerspective,
@@ -407,6 +408,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 		if (!DEMO_MODE || !user) return
 		await equipeService.restaurarDadosDemo?.()
 		await backlogService.restaurarDadosDemo?.()
+		await quadroService.restaurarDadosDemo?.()
 		const identities = (await equipeService.listarIdentidades?.()) ?? []
 		const identity = await equipeService.identidadePadrao?.()
 		// Invalida recargas disparadas pela restauração antes de aplicar o
