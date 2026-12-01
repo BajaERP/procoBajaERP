@@ -11,6 +11,14 @@ import { apiBacklogService } from './apiBacklog.ts'
 
 export const DEMO_BACKLOG_CHANGED = 'proco.demo.atividades.backlog.changed'
 
+// A sessão demo é registrada pela aplicação para que as capacidades reflitam
+// imediatamente a identidade atual, antes de o armazenamento ser atualizado.
+let atorRegistrado: AtorBacklog | null = null
+
+export function registrarAtorBacklog(ator: AtorBacklog | null) {
+	atorRegistrado = ator
+}
+
 async function mockStore() {
 	const { obterBacklogStoreDemo } =
 		await import('../../mocks/atividades/backlogStore')
@@ -36,13 +44,14 @@ function lerIdentidadeDaSessao(): string | null {
 }
 
 async function atorDemo(): Promise<AtorBacklog | null> {
+	if (atorRegistrado) return atorRegistrado
 	const sessaoId = lerIdentidadeDaSessao()
-	if (!sessaoId) return null
 	try {
 		const { createDemoStore } = await import('../../mocks/equipeStore')
-		const identidade = createDemoStore(window.localStorage).identity(
-			sessaoId,
-		)
+		const store = createDemoStore(window.localStorage)
+		const identidade = sessaoId
+			? store.identity(sessaoId)
+			: store.defaultIdentity()
 		if (!identidade) return null
 		return {
 			id: identidade.id,
