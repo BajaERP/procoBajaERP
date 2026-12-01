@@ -72,6 +72,17 @@ const demoBacklogService: BacklogService = {
 		await latencia()
 		return (await mockStore()).opcoes(await atorDemo())
 	},
+	async capacidadesDaAtividade(atividadeId: string) {
+		await latencia()
+		return (await mockStore()).capacidadesDaAtividade(
+			await atorDemo(),
+			atividadeId,
+		)
+	},
+	async opcoesEdicao(atividadeId: string) {
+		await latencia()
+		return (await mockStore()).opcoesEdicao(await atorDemo(), atividadeId)
+	},
 	async listar(filtros: FiltrosBacklog): Promise<Atividade[]> {
 		await latencia()
 		return (await mockStore()).listar(await atorDemo(), filtros)

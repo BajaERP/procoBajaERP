@@ -120,7 +120,7 @@ export function ArquivarAtividadeDialog({
 
 			<form onSubmit={enviar} noValidate>
 				<div className="space-y-4 px-4 py-6 sm:px-7">
-					<p className="rounded-md border border-hairline bg-surface-soft px-3 py-2 text-sm text-body">
+					<p className="rounded-md border border-hairline bg-surface-soft px-3 py-2 text-sm text-body break-words">
 						{atividade.titulo}
 					</p>
 					<div>

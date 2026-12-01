@@ -11,6 +11,26 @@ export interface CapacidadesBacklog {
 	arquivar: boolean
 }
 
+export interface CapacidadesAtividade {
+	editar: boolean
+	arquivar: boolean
+}
+
+export interface OpcaoResumo {
+	id: string
+	nome: string
+}
+
+export interface OpcaoPessoa extends OpcaoResumo {
+	subsistemaId: string | null
+	ativo: boolean
+}
+
+export interface EscopoOpcoes {
+	subsistemas: OpcaoResumo[]
+	responsaveis: OpcaoPessoa[]
+}
+
 export interface FiltrosBacklog {
 	busca?: string
 	subsistemaId?: string
@@ -21,6 +41,7 @@ export interface FiltrosBacklog {
 export interface ArquivamentoAtividade {
 	motivo: string
 	autorId: string
+	autorNome: string
 	em: string
 }
 
@@ -29,7 +50,7 @@ export interface Atividade {
 	titulo: string
 	descricao?: string
 	subsistemaIds: string[]
-	responsavelIds: string[]
+	responsaveis: OpcaoPessoa[]
 	prazo: string | null
 	estimativa: Estimativa | null
 	arquivada: boolean
@@ -40,8 +61,10 @@ export interface Atividade {
 
 export interface OpcoesBacklog {
 	capacidades: CapacidadesBacklog
-	subsistemas: { id: string; nome: string }[]
-	responsaveis: { id: string; nome: string; subsistemaId: string | null }[]
+	/** Filtros, leitura e detalhe. */
+	consulta: EscopoOpcoes
+	/** `null` quando `capacidades.criar` é falso. */
+	criacao: EscopoOpcoes | null
 }
 
 export interface NovaAtividade {
@@ -80,6 +103,8 @@ export interface AtorBacklog {
 
 export interface BacklogService {
 	opcoes(): Promise<OpcoesBacklog>
+	capacidadesDaAtividade(atividadeId: string): Promise<CapacidadesAtividade>
+	opcoesEdicao(atividadeId: string): Promise<EscopoOpcoes>
 	listar(filtros: FiltrosBacklog): Promise<Atividade[]>
 	obter(id: string): Promise<Atividade>
 	criar(entrada: NovaAtividade): Promise<Atividade>

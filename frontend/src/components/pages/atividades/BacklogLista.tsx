@@ -7,20 +7,16 @@ import type {
 
 function nomesSubsistemas(atividade: Atividade, opcoes: OpcoesBacklog): string {
 	const nomes = atividade.subsistemaIds.map(
-		(id) => opcoes.subsistemas.find((item) => item.id === id)?.nome ?? id,
+		(id) =>
+			opcoes.consulta.subsistemas.find((item) => item.id === id)?.nome ??
+			id,
 	)
 	return nomes.length ? nomes.join(', ') : '—'
 }
 
-function nomesResponsaveis(
-	atividade: Atividade,
-	opcoes: OpcoesBacklog,
-): string {
-	if (atividade.responsavelIds.length === 0) return 'Sem responsável'
-	const nomes = atividade.responsavelIds.map(
-		(id) => opcoes.responsaveis.find((item) => item.id === id)?.nome ?? id,
-	)
-	return nomes.join(', ')
+function nomesResponsaveis(atividade: Atividade): string {
+	if (atividade.responsaveis.length === 0) return 'Sem responsável'
+	return atividade.responsaveis.map((item) => item.nome).join(', ')
 }
 
 function Estimativa({ valor }: { valor: Atividade['estimativa'] }) {
@@ -90,7 +86,7 @@ export function BacklogLista({
 									scope="row"
 									className="max-w-[22rem] px-4 py-3 align-top font-semibold text-ink"
 								>
-									<span className="flex flex-wrap items-center gap-2">
+									<span className="flex flex-wrap items-center gap-2 break-words">
 										{atividade.titulo}
 										{atividade.subsistemaIds.length > 1 && (
 											<span className="rounded-full bg-state-info-bg px-2 py-0.5 text-[11px] font-semibold text-state-info">
@@ -99,7 +95,7 @@ export function BacklogLista({
 										)}
 									</span>
 									{atividade.descricao && (
-										<span className="mt-1 block font-normal text-mute">
+										<span className="mt-1 block font-normal text-mute break-words">
 											{atividade.descricao}
 										</span>
 									)}
@@ -108,7 +104,7 @@ export function BacklogLista({
 									{nomesSubsistemas(atividade, opcoes)}
 								</td>
 								<td className="px-4 py-3 align-top text-body">
-									{nomesResponsaveis(atividade, opcoes)}
+									{nomesResponsaveis(atividade)}
 								</td>
 								<td className="px-4 py-3 align-top text-body">
 									{formatarData(atividade.prazo)}
@@ -142,7 +138,7 @@ export function BacklogLista({
 						className="rounded-lg border border-hairline bg-surface-card p-4"
 					>
 						<div className="flex flex-wrap items-start justify-between gap-2">
-							<h2 className="min-w-0 flex-1 font-semibold text-ink">
+							<h2 className="min-w-0 flex-1 font-semibold text-ink break-words">
 								{atividade.titulo}
 							</h2>
 							<Status arquivada={atividade.arquivada} />
@@ -155,7 +151,7 @@ export function BacklogLista({
 							)}
 						</div>
 						{atividade.descricao && (
-							<p className="mt-2 text-xs text-mute">
+							<p className="mt-2 text-xs text-mute break-words">
 								{atividade.descricao}
 							</p>
 						)}
@@ -173,7 +169,7 @@ export function BacklogLista({
 									Responsáveis:
 								</dt>
 								<dd className="text-body">
-									{nomesResponsaveis(atividade, opcoes)}
+									{nomesResponsaveis(atividade)}
 								</dd>
 							</div>
 							<div className="flex gap-2">

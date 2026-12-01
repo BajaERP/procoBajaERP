@@ -26,14 +26,22 @@ const opcoes = {
 		editar: false,
 		arquivar: false,
 	},
-	subsistemas: [
-		{ id: 'chassi', nome: 'Chassi' },
-		{ id: 'eletrica', nome: 'Elétrica' },
-	],
-	responsaveis: [
-		{ id: 'elisa', nome: 'Elisa Costa', subsistemaId: 'chassi' },
-		{ id: 'isabela', nome: 'Isabela Ferreira', subsistemaId: 'projeto' },
-	],
+	consulta: {
+		subsistemas: [
+			{ id: 'chassi', nome: 'Chassi' },
+			{ id: 'eletrica', nome: 'Elétrica' },
+		],
+		responsaveis: [
+			{ id: 'elisa', nome: 'Elisa Costa', subsistemaId: 'chassi', ativo: true },
+			{
+				id: 'isabela',
+				nome: 'Isabela Ferreira',
+				subsistemaId: 'projeto',
+				ativo: true,
+			},
+		],
+	},
+	criacao: null,
 }
 
 const atividade = {
@@ -41,7 +49,15 @@ const atividade = {
 	titulo: 'Integrar carenagem aerodinâmica',
 	descricao: 'Revisão conjunta entre Chassi e Elétrica.',
 	subsistemaIds: ['chassi', 'eletrica'],
-	responsavelIds: ['elisa', 'isabela'],
+	responsaveis: [
+		{ id: 'elisa', nome: 'Elisa Costa', subsistemaId: 'chassi', ativo: true },
+		{
+			id: 'isabela',
+			nome: 'Isabela Ferreira',
+			subsistemaId: 'projeto',
+			ativo: true,
+		},
+	],
 	prazo: null,
 	estimativa: null,
 	arquivada: false,
@@ -98,6 +114,7 @@ test('detalhe em modo consulta exibe dados e oculta ações de edição', async 
 		{
 			atividade,
 			opcoes,
+			capacidades: { editar: false, arquivar: false },
 			onClose: () => {},
 		},
 	)

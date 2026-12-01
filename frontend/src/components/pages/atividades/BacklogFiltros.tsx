@@ -1,5 +1,9 @@
 import { Search } from 'lucide-react'
-import type { FiltrosBacklog } from '../../../services/atividades/tipos'
+import type {
+	FiltrosBacklog,
+	OpcaoPessoa,
+	OpcaoResumo,
+} from '../../../services/atividades/tipos'
 
 export function BacklogFiltros({
 	filtros,
@@ -9,8 +13,8 @@ export function BacklogFiltros({
 	onChange,
 }: {
 	filtros: FiltrosBacklog
-	subsistemas: { id: string; nome: string }[]
-	responsaveis: { id: string; nome: string; subsistemaId: string | null }[]
+	subsistemas: OpcaoResumo[]
+	responsaveis: OpcaoPessoa[]
 	total: number | null
 	onChange: (filtros: FiltrosBacklog) => void
 }) {

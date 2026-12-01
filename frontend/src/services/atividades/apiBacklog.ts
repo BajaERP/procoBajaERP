@@ -5,7 +5,9 @@ import type {
 	AlteracaoAtividade,
 	Atividade,
 	BacklogService,
+	CapacidadesAtividade,
 	CapacidadesBacklog,
+	EscopoOpcoes,
 	Estimativa,
 	FiltrosBacklog,
 	NovaAtividade,
@@ -27,6 +29,7 @@ interface ApiResumo {
 
 interface ApiResponsavel extends ApiResumo {
 	subsistemaId: number | null
+	ativo: boolean
 }
 
 interface ApiArquivamento {
@@ -35,7 +38,7 @@ interface ApiArquivamento {
 	em: string
 }
 
-interface ApiAtividade {
+export interface ApiAtividade {
 	id: number
 	titulo: string
 	descricao: string | null
@@ -49,19 +52,45 @@ interface ApiAtividade {
 	atualizadaEm: string
 }
 
-interface ApiOpcoesBacklog {
-	capacidades: CapacidadesBacklog
+interface ApiEscopoOpcoes {
 	subsistemas: ApiResumo[]
 	responsaveis: ApiResponsavel[]
 }
 
-function mapAtividade(value: ApiAtividade): Atividade {
+export interface ApiOpcoesBacklog {
+	capacidades: CapacidadesBacklog
+	consulta: ApiEscopoOpcoes
+	criacao: ApiEscopoOpcoes | null
+}
+
+function mapResumo(value: ApiResumo) {
+	return { id: String(value.id), nome: value.nome }
+}
+
+function mapResponsavel(value: ApiResponsavel) {
+	return {
+		id: String(value.id),
+		nome: value.nome,
+		subsistemaId:
+			value.subsistemaId === null ? null : String(value.subsistemaId),
+		ativo: value.ativo,
+	}
+}
+
+export function mapEscopo(value: ApiEscopoOpcoes): EscopoOpcoes {
+	return {
+		subsistemas: value.subsistemas.map(mapResumo),
+		responsaveis: value.responsaveis.map(mapResponsavel),
+	}
+}
+
+export function mapAtividade(value: ApiAtividade): Atividade {
 	return {
 		id: String(value.id),
 		titulo: value.titulo,
 		descricao: value.descricao ?? undefined,
 		subsistemaIds: value.subsistemas.map((item) => String(item.id)),
-		responsavelIds: value.responsaveis.map((item) => String(item.id)),
+		responsaveis: value.responsaveis.map(mapResponsavel),
 		prazo: value.prazo ?? null,
 		estimativa: (value.estimativa as Estimativa | null) ?? null,
 		arquivada: value.arquivada,
@@ -71,6 +100,7 @@ function mapAtividade(value: ApiAtividade): Atividade {
 					autorId: value.arquivamento.autor
 						? String(value.arquivamento.autor.id)
 						: '',
+					autorNome: value.arquivamento.autor?.nome ?? '',
 					em: value.arquivamento.em,
 				}
 			: null,
@@ -95,7 +125,8 @@ function traduzirErro(error: unknown): never {
 }
 
 // Os endpoints do Backlog ainda não foram publicados pelo backend. O adaptador
-// segue o contrato planejado da issue 01 e fica isolado atrás de BacklogService.
+// segue o contrato planejado da issue #169 (escopo por perfil e capacidades por
+// atividade) e fica isolado atrás de BacklogService.
 export const apiBacklogService: BacklogService = {
 	async opcoes(): Promise<OpcoesBacklog> {
 		try {
@@ -104,21 +135,30 @@ export const apiBacklogService: BacklogService = {
 			)
 			return {
 				capacidades: response.capacidades,
-				subsistemas: response.subsistemas.map(
-					({ id: value, nome }) => ({
-						id: String(value),
-						nome,
-					}),
-				),
-				responsaveis: response.responsaveis.map((item) => ({
-					id: String(item.id),
-					nome: item.nome,
-					subsistemaId:
-						item.subsistemaId === null
-							? null
-							: String(item.subsistemaId),
-				})),
+				consulta: mapEscopo(response.consulta),
+				criacao: response.criacao ? mapEscopo(response.criacao) : null,
 			}
+		} catch (error) {
+			traduzirErro(error)
+		}
+	},
+	async capacidadesDaAtividade(
+		atividadeId: string,
+	): Promise<CapacidadesAtividade> {
+		try {
+			return await api.request<CapacidadesAtividade>(
+				`/api/atividades/${id(atividadeId)}/capacidades`,
+			)
+		} catch (error) {
+			traduzirErro(error)
+		}
+	},
+	async opcoesEdicao(atividadeId: string): Promise<EscopoOpcoes> {
+		try {
+			const response: ApiEscopoOpcoes = await api.request(
+				`/api/atividades/${id(atividadeId)}/opcoes-edicao`,
+			)
+			return mapEscopo(response)
 		} catch (error) {
 			traduzirErro(error)
 		}

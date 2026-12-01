@@ -7,14 +7,21 @@ import {
 	podeCriarAtividade,
 	validarAtividade,
 } from './regras.ts'
-import type { Atividade, AtorBacklog } from './tipos.ts'
+import type { Atividade, AtorBacklog, OpcaoPessoa } from './tipos.ts'
+
+const pessoa = (
+	id: string,
+	nome: string,
+	subsistemaId: string | null = 'chassi',
+	ativo = true,
+): OpcaoPessoa => ({ id, nome, subsistemaId, ativo })
 
 const atividade = (
 	overrides: Partial<Atividade> & Pick<Atividade, 'id' | 'titulo'>,
 ): Atividade => ({
 	descricao: undefined,
 	subsistemaIds: ['chassi'],
-	responsavelIds: [],
+	responsaveis: [],
 	prazo: null,
 	estimativa: null,
 	arquivada: false,
@@ -125,7 +132,7 @@ test('filtros aplicam busca, subsistema, responsável e arquivamento', () => {
 			id: '1',
 			titulo: 'Calibrar sensores',
 			subsistemaIds: ['eletrica'],
-			responsavelIds: ['helena'],
+			responsaveis: [pessoa('helena', 'Helena Martins', 'eletrica')],
 			prazo: '2026-12-10',
 		}),
 		atividade({
@@ -133,7 +140,7 @@ test('filtros aplicam busca, subsistema, responsável e arquivamento', () => {
 			titulo: 'Integrar carenagem',
 			descricao: 'Revisão da aerodinâmica',
 			subsistemaIds: ['chassi', 'projeto'],
-			responsavelIds: ['elisa'],
+			responsaveis: [pessoa('elisa', 'Elisa Costa')],
 			prazo: null,
 		}),
 		atividade({
@@ -144,6 +151,7 @@ test('filtros aplicam busca, subsistema, responsável e arquivamento', () => {
 			arquivamento: {
 				motivo: 'Peça descontinuada',
 				autorId: 'ana',
+				autorNome: 'Ana Ribeiro',
 				em: '2026-11-22T14:05:00.000Z',
 			},
 		}),
@@ -185,7 +193,7 @@ test('escopo de consulta respeita membro e orientador', () => {
 		id: 'compartilhada',
 		titulo: 'Integração',
 		subsistemaIds: ['chassi', 'projeto'],
-		responsavelIds: ['elisa'],
+		responsaveis: [pessoa('elisa', 'Elisa Costa')],
 	})
 	const eletrica = atividade({
 		id: 'eletrica',
@@ -216,7 +224,7 @@ test('escopo de consulta respeita membro e orientador', () => {
 	assert.equal(atividadeVisivelPara(inativa, orientador, ativos), false)
 	assert.equal(
 		atividadeVisivelPara(
-			{ ...eletrica, responsavelIds: ['elisa'] },
+			{ ...eletrica, responsaveis: [pessoa('elisa', 'Elisa Costa')] },
 			membro,
 			ativos,
 		),

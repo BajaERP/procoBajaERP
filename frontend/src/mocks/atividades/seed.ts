@@ -1,4 +1,4 @@
-import type { Atividade } from '../../services/atividades/tipos.ts'
+import type { Estimativa } from '../../services/atividades/tipos.ts'
 import type { Integrante, SubsistemaDemo } from '../../services/equipeTypes.ts'
 import { createDemoStore } from '../equipeStore.ts'
 
@@ -10,6 +10,32 @@ export interface FonteEquipeBacklog {
 	>[]
 }
 
+/**
+ * Registro interno do backlog demonstrativo. Os nomes dos responsáveis são
+ * resolvidos na leitura para que a situação `ativo` acompanhe a equipe; o
+ * autor do arquivamento é congelado no momento da ação.
+ */
+export interface ArquivamentoArmazenado {
+	motivo: string
+	autorId: string
+	autorNome: string
+	em: string
+}
+
+export interface AtividadeArmazenada {
+	id: string
+	titulo: string
+	descricao?: string
+	subsistemaIds: string[]
+	responsavelIds: string[]
+	prazo: string | null
+	estimativa: Estimativa | null
+	arquivada: boolean
+	arquivamento?: ArquivamentoArmazenado | null
+	criadaEm: string
+	atualizadaEm: string
+}
+
 export function fonteEquipeDemo(): FonteEquipeBacklog {
 	const store = createDemoStore(window.localStorage)
 	const dados = store.data()
@@ -19,15 +45,25 @@ export function fonteEquipeDemo(): FonteEquipeBacklog {
 	}
 }
 
-export function criarSeedBacklog(fonte: FonteEquipeBacklog): Atividade[] {
+export function criarSeedBacklog(
+	fonte: FonteEquipeBacklog,
+): AtividadeArmazenada[] {
 	const subsistemaExiste = (id: string) =>
 		fonte.subsistemas.some((item) => item.id === id)
 	const pessoaAtiva = (id: string) =>
 		fonte.integrantes.some((item) => item.id === id && item.ativo)
+	const nomeDaPessoa = (id: string) =>
+		fonte.integrantes.find((item) => item.id === id)?.nome ?? id
 	const subsistemas = (...ids: string[]) => ids.filter(subsistemaExiste)
 	const responsaveis = (...ids: string[]) => ids.filter(pessoaAtiva)
+	const arquivamento = (autorId: string, motivo: string, em: string) => ({
+		motivo,
+		autorId,
+		autorNome: nomeDaPessoa(autorId),
+		em,
+	})
 
-	const atividades: Atividade[] = [
+	const atividades: AtividadeArmazenada[] = [
 		{
 			id: 'atv-suspensao-dianteira',
 			titulo: 'Revisar geometria da suspensão dianteira',
@@ -93,11 +129,11 @@ export function criarSeedBacklog(fonte: FonteEquipeBacklog): Atividade[] {
 			prazo: '2026-11-20',
 			estimativa: 2,
 			arquivada: true,
-			arquivamento: {
-				motivo: 'Peça descontinuada pelo fornecedor.',
-				autorId: 'ana',
-				em: '2026-11-22T14:05:00.000Z',
-			},
+			arquivamento: arquivamento(
+				'ana',
+				'Peça descontinuada pelo fornecedor.',
+				'2026-11-22T14:05:00.000Z',
+			),
 			criadaEm: '2026-11-05T10:00:00.000Z',
 			atualizadaEm: '2026-11-22T14:05:00.000Z',
 		},
@@ -159,11 +195,11 @@ export function criarSeedBacklog(fonte: FonteEquipeBacklog): Atividade[] {
 			prazo: null,
 			estimativa: 1,
 			arquivada: true,
-			arquivamento: {
-				motivo: 'Escopo absorvido pela atividade de integração.',
-				autorId: 'bruno',
-				em: '2026-11-18T16:40:00.000Z',
-			},
+			arquivamento: arquivamento(
+				'bruno',
+				'Escopo absorvido pela atividade de integração.',
+				'2026-11-18T16:40:00.000Z',
+			),
 			criadaEm: '2026-11-02T14:00:00.000Z',
 			atualizadaEm: '2026-11-18T16:40:00.000Z',
 		},

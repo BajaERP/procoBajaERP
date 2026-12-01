@@ -4,6 +4,7 @@ import {
 	ESTIMATIVAS,
 	type Atividade,
 	type AtorBacklog,
+	type CapacidadesAtividade,
 	type CapacidadesBacklog,
 	type ErrosAtividade,
 	type FiltrosBacklog,
@@ -37,6 +38,26 @@ export function podeAdministrarCompartilhada(
 	perfil: UserRole | null | undefined,
 ): boolean {
 	return perfil === 'capitao' || perfil === 'gestor'
+}
+
+/**
+ * Capacidades do perfil sobre uma atividade concreta. O líder só planeja
+ * atividades exclusivas do próprio subsistema; atividades compartilhadas
+ * pertencem ao Capitão e ao Gestor. Atividades arquivadas são imutáveis.
+ */
+export function capacidadesDaAtividade(
+	ator: AtorBacklog,
+	atividade: Pick<Atividade, 'subsistemaIds' | 'arquivada'>,
+): CapacidadesAtividade {
+	if (atividade.arquivada) return { editar: false, arquivar: false }
+	if (ator.perfil === 'capitao' || ator.perfil === 'gestor')
+		return { editar: true, arquivar: true }
+	if (ator.perfil !== 'lider' || ator.subsistemaId === null)
+		return { editar: false, arquivar: false }
+	const exclusiva =
+		atividade.subsistemaIds.length === 1 &&
+		atividade.subsistemaIds[0] === ator.subsistemaId
+	return { editar: exclusiva, arquivar: exclusiva }
 }
 
 export function atividadeCompartilhada(
@@ -128,7 +149,9 @@ export function filtrarBacklog(
 		.filter(
 			(atividade) =>
 				!responsavelId ||
-				atividade.responsavelIds.includes(responsavelId),
+				atividade.responsaveis.some(
+					(item) => item.id === responsavelId,
+				),
 		)
 		.sort(compararAtividades)
 }
@@ -144,7 +167,7 @@ function compararAtividades(a: Atividade, b: Atividade): number {
 }
 
 export function atividadeVisivelPara(
-	atividade: Atividade,
+	atividade: Pick<Atividade, 'subsistemaIds' | 'responsaveis'>,
 	ator: AtorBacklog,
 	subsistemasAtivos: ReadonlySet<string>,
 ): boolean {
@@ -154,7 +177,7 @@ export function atividadeVisivelPara(
 		return (
 			(ator.subsistemaId !== null &&
 				atividade.subsistemaIds.includes(ator.subsistemaId)) ||
-			atividade.responsavelIds.includes(ator.id)
+			atividade.responsaveis.some((item) => item.id === ator.id)
 		)
 	}
 	return atividade.subsistemaIds.some((id) => subsistemasAtivos.has(id))

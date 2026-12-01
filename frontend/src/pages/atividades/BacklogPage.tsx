@@ -8,6 +8,7 @@ import {
 } from '../../services/atividades/backlog'
 import type {
 	Atividade,
+	CapacidadesAtividade,
 	FiltrosBacklog,
 	OpcoesBacklog,
 } from '../../services/atividades/tipos'
@@ -36,6 +37,11 @@ type EstadoLista =
 
 type Formulario = { modo: 'criar' } | { modo: 'editar'; atividade: Atividade }
 
+const SEM_CAPACIDADES_DA_ATIVIDADE: CapacidadesAtividade = {
+	editar: false,
+	arquivar: false,
+}
+
 function mensagemErro(error: unknown, padrao: string): string {
 	return error instanceof Error ? error.message : padrao
 }
@@ -53,6 +59,8 @@ export default function BacklogPage() {
 	const [tentativaLista, setTentativaLista] = useState(0)
 	const [revisao, setRevisao] = useState(0)
 	const [detalhe, setDetalhe] = useState<Atividade | null>(null)
+	const [capacidadesDetalhe, setCapacidadesDetalhe] =
+		useState<CapacidadesAtividade | null>(null)
 	const [formulario, setFormulario] = useState<Formulario | null>(null)
 	const [arquivando, setArquivando] = useState<Atividade | null>(null)
 
@@ -117,6 +125,26 @@ export default function BacklogPage() {
 		}
 	}, [user?.id, dataRevision, revisao, tentativaLista, filtros])
 
+	useEffect(() => {
+		if (!detalhe) {
+			setCapacidadesDetalhe(null)
+			return
+		}
+		let ativo = true
+		setCapacidadesDetalhe(null)
+		backlogService
+			.capacidadesDaAtividade(detalhe.id)
+			.then((capacidades) => {
+				if (ativo) setCapacidadesDetalhe(capacidades)
+			})
+			.catch(() => {
+				if (ativo) setCapacidadesDetalhe(SEM_CAPACIDADES_DA_ATIVIDADE)
+			})
+		return () => {
+			ativo = false
+		}
+	}, [detalhe?.id, revisao, dataRevision])
+
 	const opcoes = opcoesState.status === 'ready' ? opcoesState.data : null
 	const capacidades = opcoes?.capacidades
 	const atividades =
@@ -163,7 +191,7 @@ export default function BacklogPage() {
 							planejamento.
 						</p>
 					</div>
-					{capacidades?.criar && (
+					{capacidades?.criar && opcoes?.criacao && (
 						<button
 							type="button"
 							onClick={() => setFormulario({ modo: 'criar' })}
@@ -190,8 +218,10 @@ export default function BacklogPage() {
 							!capacidades.arquivar && <BacklogSomenteLeitura />}
 						<BacklogFiltros
 							filtros={filtros}
-							subsistemas={opcoesState.data.subsistemas}
-							responsaveis={opcoesState.data.responsaveis}
+							subsistemas={opcoesState.data.consulta.subsistemas}
+							responsaveis={
+								opcoesState.data.consulta.responsaveis
+							}
 							total={
 								listaState.status === 'ready'
 									? listaState.atividades.length
@@ -241,26 +271,21 @@ export default function BacklogPage() {
 				<DetalheAtividade
 					atividade={detalhe}
 					opcoes={opcoes}
+					capacidades={
+						capacidadesDetalhe ?? SEM_CAPACIDADES_DA_ATIVIDADE
+					}
 					onClose={() => setDetalhe(null)}
-					onEditar={
-						capacidades?.editar
-							? () => {
-									setFormulario({
-										modo: 'editar',
-										atividade: detalhe,
-									})
-									setDetalhe(null)
-								}
-							: undefined
-					}
-					onArquivar={
-						capacidades?.arquivar
-							? () => {
-									setArquivando(detalhe)
-									setDetalhe(null)
-								}
-							: undefined
-					}
+					onEditar={() => {
+						setFormulario({
+							modo: 'editar',
+							atividade: detalhe,
+						})
+						setDetalhe(null)
+					}}
+					onArquivar={() => {
+						setArquivando(detalhe)
+						setDetalhe(null)
+					}}
 				/>
 			)}
 

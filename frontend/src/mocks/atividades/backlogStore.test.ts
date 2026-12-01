@@ -71,7 +71,10 @@ test('semente cobre compartilhada, responsável externo, opcionais vazios e arqu
 
 	const externo = visiveis.find((item) => item.id === 'atv-chicote-externo')
 	assert.deepEqual(externo?.subsistemaIds, ['eletrica'])
-	assert.deepEqual(externo?.responsavelIds, ['elisa'])
+	assert.deepEqual(
+		externo?.responsaveis.map((item) => item.id),
+		['elisa'],
+	)
 	assert.equal(
 		fonte().integrantes.find((item) => item.id === 'elisa')?.subsistemaId,
 		'chassi',
@@ -82,7 +85,7 @@ test('semente cobre compartilhada, responsável externo, opcionais vazios e arqu
 	)
 	assert.equal(semOpcionais?.prazo, null)
 	assert.equal(semOpcionais?.estimativa, null)
-	assert.deepEqual(semOpcionais?.responsavelIds, [])
+	assert.deepEqual(semOpcionais?.responsaveis, [])
 
 	const arquivada = visiveis.find((item) => item.id === 'atv-bateria-antiga')
 	assert.equal(arquivada?.arquivada, true)
@@ -91,6 +94,7 @@ test('semente cobre compartilhada, responsável externo, opcionais vazios e arqu
 		'Peça descontinuada pelo fornecedor.',
 	)
 	assert.equal(arquivada?.arquivamento?.autorId, 'ana')
+	assert.equal(arquivada?.arquivamento?.autorNome, 'Ana Ribeiro')
 
 	const ativa = backlog.obter(ana, arquivada!.id)
 	assert.equal(ativa.arquivamento?.em, '2026-11-22T14:05:00.000Z')
@@ -127,6 +131,7 @@ test('arquivamento exige motivo e preserva autor, data e histórico', () => {
 	assert.deepEqual(arquivada.arquivamento, {
 		motivo: 'Peça em revisão',
 		autorId: 'ana',
+		autorNome: 'Ana Ribeiro',
 		em: '2026-12-01T12:00:00.000Z',
 	})
 	assert.throws(
@@ -172,6 +177,11 @@ test('atividade compartilhada é administrada apenas por Capitão ou Gestor', ()
 	assert.equal(
 		backlog.obter(ana, 'atv-carenagem-compartilhada').arquivamento?.autorId,
 		'ana',
+	)
+	assert.equal(
+		backlog.obter(ana, 'atv-carenagem-compartilhada').arquivamento
+			?.autorNome,
+		'Ana Ribeiro',
 	)
 })
 
@@ -231,7 +241,7 @@ test('Membro e Orientador consultam sem permissão de edição', () => {
 		doMembro.every(
 			(item) =>
 				item.subsistemaIds.includes('chassi') ||
-				item.responsavelIds.includes('elisa'),
+				item.responsaveis.some((pessoa) => pessoa.id === 'elisa'),
 		),
 	)
 	assert.equal(

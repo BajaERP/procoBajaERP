@@ -6,6 +6,7 @@ import {
 } from '../../../services/atividades/datas'
 import type {
 	Atividade,
+	CapacidadesAtividade,
 	OpcoesBacklog,
 } from '../../../services/atividades/tipos'
 
@@ -34,21 +35,21 @@ function Badge({
 export function DetalheAtividade({
 	atividade,
 	opcoes,
+	capacidades,
 	onClose,
 	onEditar,
 	onArquivar,
 }: {
 	atividade: Atividade
 	opcoes: OpcoesBacklog
+	capacidades: CapacidadesAtividade
 	onClose: () => void
 	onEditar?: () => void
 	onArquivar?: () => void
 }) {
 	const painelRef = useRef<HTMLDialogElement>(null)
-	const capacidades = opcoes.capacidades
-	const podeEditar = capacidades.editar && !atividade.arquivada && !!onEditar
-	const podeArquivar =
-		capacidades.arquivar && !atividade.arquivada && !!onArquivar
+	const podeEditar = capacidades.editar && !!onEditar
+	const podeArquivar = capacidades.arquivar && !!onArquivar
 
 	useEffect(() => {
 		const dialog = painelRef.current!
@@ -68,14 +69,7 @@ export function DetalheAtividade({
 	}, [])
 
 	const nomeSubsistema = (id: string) =>
-		opcoes.subsistemas.find((item) => item.id === id)?.nome ?? id
-	const responsavel = (id: string) =>
-		opcoes.responsaveis.find((item) => item.id === id)
-	const autor = atividade.arquivamento
-		? opcoes.responsaveis.find(
-				(item) => item.id === atividade.arquivamento?.autorId,
-			)
-		: undefined
+		opcoes.consulta.subsistemas.find((item) => item.id === id)?.nome ?? id
 
 	return (
 		<dialog
@@ -192,30 +186,33 @@ export function DetalheAtividade({
 					>
 						Responsáveis
 					</h3>
-					{atividade.responsavelIds.length === 0 ? (
+					{atividade.responsaveis.length === 0 ? (
 						<p className="mt-2 text-sm text-mute">
 							Sem responsável definido.
 						</p>
 					) : (
 						<ul className="mt-2 space-y-2">
-							{atividade.responsavelIds.map((id) => {
-								const pessoa = responsavel(id)
+							{atividade.responsaveis.map((pessoa) => {
 								const externo =
-									pessoa?.subsistemaId !== null &&
-									pessoa?.subsistemaId !== undefined &&
+									pessoa.subsistemaId !== null &&
 									!atividade.subsistemaIds.includes(
 										pessoa.subsistemaId,
 									)
 								return (
 									<li
-										key={id}
+										key={pessoa.id}
 										className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-hairline bg-surface-soft px-3 py-2"
 									>
 										<span className="text-sm text-ink">
-											{pessoa?.nome ?? id}
+											{pessoa.nome}
+											{pessoa.ativo ? null : (
+												<span className="ml-2 rounded-full bg-state-warning-bg px-2 py-0.5 text-[11px] font-semibold text-state-warning">
+													Inativo
+												</span>
+											)}
 										</span>
 										<span className="text-xs text-mute">
-											{pessoa?.subsistemaId
+											{pessoa.subsistemaId
 												? nomeSubsistema(
 														pessoa.subsistemaId,
 													)
@@ -246,18 +243,21 @@ export function DetalheAtividade({
 							{atividade.arquivamento.motivo}
 						</p>
 						<p className="mt-3 text-xs">
-							{autor?.nome ?? 'Autor não disponível'} ·{' '}
-							{formatarDataHora(atividade.arquivamento.em)}
+							{atividade.arquivamento.autorNome ||
+								'Autor não disponível'}{' '}
+							· {formatarDataHora(atividade.arquivamento.em)}
 						</p>
 					</section>
 				)}
 
-				{!capacidades.editar && !capacidades.arquivar && (
-					<p className="mt-6 rounded-md border border-state-info bg-state-info-bg px-4 py-3 text-sm text-state-info">
-						Seu perfil pode consultar esta atividade, mas não editar
-						nem arquivar.
-					</p>
-				)}
+				{!capacidades.editar &&
+					!capacidades.arquivar &&
+					!atividade.arquivada && (
+						<p className="mt-6 rounded-md border border-state-info bg-state-info-bg px-4 py-3 text-sm text-state-info">
+							Seu perfil pode consultar esta atividade, mas não
+							editar nem arquivar.
+						</p>
+					)}
 
 				<p className="mt-6 border-t border-hairline-soft pt-3 text-xs text-mute">
 					Criada em {formatarDataHora(atividade.criadaEm)} · última

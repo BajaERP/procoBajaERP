@@ -5,23 +5,30 @@ import {
 } from '../../services/atividades/erros.ts'
 import {
 	atividadeVisivelPara,
+	capacidadesDaAtividade as capacidadesDaAtividadePara,
 	capacidadesPorPerfil,
 	filtrarBacklog,
-	podeArquivarAtividade,
 	podeCriarAtividade,
-	podeEditarAtividade,
 	validarAtividade,
 } from '../../services/atividades/regras.ts'
 import type {
 	AlteracaoAtividade,
 	Atividade,
 	AtorBacklog,
+	CapacidadesAtividade,
+	EscopoOpcoes,
 	FiltrosBacklog,
 	NovaAtividade,
 	OpcoesBacklog,
 } from '../../services/atividades/tipos.ts'
+import {
+	pessoaDaFonte,
+	escopoConsulta,
+	escopoCriacao,
+	escopoEdicao,
+} from './escopo.ts'
 import { criarSeedBacklog, fonteEquipeDemo } from './seed.ts'
-import type { FonteEquipeBacklog } from './seed.ts'
+import type { AtividadeArmazenada, FonteEquipeBacklog } from './seed.ts'
 
 export interface BacklogStoreOpcoes {
 	fonteEquipe: () => FonteEquipeBacklog
@@ -30,6 +37,11 @@ export interface BacklogStoreOpcoes {
 
 export interface BacklogStore {
 	opcoes(ator: AtorBacklog | null): OpcoesBacklog
+	capacidadesDaAtividade(
+		ator: AtorBacklog | null,
+		atividadeId: string,
+	): CapacidadesAtividade
+	opcoesEdicao(ator: AtorBacklog | null, atividadeId: string): EscopoOpcoes
 	listar(ator: AtorBacklog | null, filtros: FiltrosBacklog): Atividade[]
 	obter(ator: AtorBacklog | null, id: string): Atividade
 	criar(ator: AtorBacklog | null, entrada: NovaAtividade): Atividade
@@ -41,17 +53,6 @@ export interface BacklogStore {
 	arquivar(ator: AtorBacklog | null, id: string, motivo: string): void
 	simularFalhaNaProximaConsulta(): void
 	restaurar(): void
-}
-
-function copiar(atividade: Atividade): Atividade {
-	return {
-		...atividade,
-		subsistemaIds: [...atividade.subsistemaIds],
-		responsavelIds: [...atividade.responsavelIds],
-		arquivamento: atividade.arquivamento
-			? { ...atividade.arquivamento }
-			: null,
-	}
 }
 
 function semDuplicatas(valores: string[] | undefined): string[] {
@@ -66,6 +67,29 @@ function normalizarNova(entrada: NovaAtividade): NovaAtividade {
 		responsavelIds: semDuplicatas(entrada.responsavelIds),
 		prazo: entrada.prazo?.trim() || null,
 		estimativa: entrada.estimativa ?? null,
+	}
+}
+
+function paraAtividade(
+	atividade: AtividadeArmazenada,
+	fonte: FonteEquipeBacklog,
+): Atividade {
+	return {
+		id: atividade.id,
+		titulo: atividade.titulo,
+		descricao: atividade.descricao,
+		subsistemaIds: [...atividade.subsistemaIds],
+		responsaveis: atividade.responsavelIds.map((id) =>
+			pessoaDaFonte(fonte, id),
+		),
+		prazo: atividade.prazo,
+		estimativa: atividade.estimativa,
+		arquivada: atividade.arquivada,
+		arquivamento: atividade.arquivamento
+			? { ...atividade.arquivamento }
+			: null,
+		criadaEm: atividade.criadaEm,
+		atualizadaEm: atividade.atualizadaEm,
 	}
 }
 
@@ -87,21 +111,45 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 		return ator
 	}
 
-	function encontrar(id: string): Atividade {
+	function encontrar(id: string): AtividadeArmazenada {
 		const atividade = atividades.find((item) => item.id === id)
 		if (!atividade)
 			throw new ErroConflito('A atividade não foi encontrada.')
 		return atividade
 	}
 
-	function contextoValidacao(fonte: FonteEquipeBacklog) {
+	function visivel(
+		atividade: AtividadeArmazenada,
+		ator: AtorBacklog,
+		fonte: FonteEquipeBacklog,
+	): boolean {
+		const ativos = new Set(
+			fonte.subsistemas
+				.filter((item) => item.ativo)
+				.map((item) => item.id),
+		)
+		return atividadeVisivelPara(
+			paraAtividade(atividade, fonte),
+			ator,
+			ativos,
+		)
+	}
+
+	function contextoValidacao(
+		fonte: FonteEquipeBacklog,
+		extras: { subsistemaIds?: string[]; responsavelIds?: string[] } = {},
+	) {
 		return {
-			subsistemaIds: new Set(fonte.subsistemas.map((item) => item.id)),
-			responsavelIds: new Set(
-				fonte.integrantes
+			subsistemaIds: new Set([
+				...fonte.subsistemas.map((item) => item.id),
+				...(extras.subsistemaIds ?? []),
+			]),
+			responsavelIds: new Set([
+				...fonte.integrantes
 					.filter((item) => item.ativo)
 					.map((item) => item.id),
-			),
+				...(extras.responsavelIds ?? []),
+			]),
 		}
 	}
 
@@ -111,18 +159,29 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 			const fonte = opcoes.fonteEquipe()
 			return {
 				capacidades: capacidadesPorPerfil(atual.perfil),
-				subsistemas: fonte.subsistemas.map(({ id, nome }) => ({
-					id,
-					nome,
-				})),
-				responsaveis: fonte.integrantes
-					.filter((item) => item.ativo)
-					.map(({ id, nome, subsistemaId }) => ({
-						id,
-						nome,
-						subsistemaId,
-					})),
+				consulta: escopoConsulta(atual, fonte),
+				criacao: escopoCriacao(atual, fonte),
 			}
+		},
+		capacidadesDaAtividade(ator, atividadeId) {
+			const atual = exigirAtor(ator)
+			const fonte = opcoes.fonteEquipe()
+			const atividade = encontrar(atividadeId)
+			if (!visivel(atividade, atual, fonte))
+				throw new ErroPermissao(
+					'Esta atividade não está disponível para o seu perfil.',
+				)
+			return capacidadesDaAtividadePara(atual, atividade)
+		},
+		opcoesEdicao(ator, atividadeId) {
+			const atual = exigirAtor(ator)
+			const fonte = opcoes.fonteEquipe()
+			const atividade = encontrar(atividadeId)
+			if (!visivel(atividade, atual, fonte))
+				throw new ErroPermissao(
+					'Esta atividade não está disponível para o seu perfil.',
+				)
+			return escopoEdicao(atual, fonte, atividade)
 		},
 		listar(ator, filtros) {
 			const atual = exigirAtor(ator)
@@ -139,26 +198,23 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 					.map((item) => item.id),
 			)
 			return filtrarBacklog(
-				atividades.filter((atividade) =>
-					atividadeVisivelPara(atividade, atual, ativos),
-				),
+				atividades
+					.map((atividade) => paraAtividade(atividade, fonte))
+					.filter((atividade) =>
+						atividadeVisivelPara(atividade, atual, ativos),
+					),
 				filtros,
-			).map(copiar)
+			)
 		},
 		obter(ator, id) {
 			const atual = exigirAtor(ator)
 			const fonte = opcoes.fonteEquipe()
-			const ativos = new Set(
-				fonte.subsistemas
-					.filter((item) => item.ativo)
-					.map((item) => item.id),
-			)
 			const atividade = encontrar(id)
-			if (!atividadeVisivelPara(atividade, atual, ativos))
+			if (!visivel(atividade, atual, fonte))
 				throw new ErroPermissao(
 					'Esta atividade não está disponível para o seu perfil.',
 				)
-			return copiar(atividade)
+			return paraAtividade(atividade, fonte)
 		},
 		criar(ator, entrada) {
 			const atual = exigirAtor(ator)
@@ -178,7 +234,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 						: 'Você só pode criar atividades do seu próprio subsistema.',
 				)
 			const em = agora()
-			const atividade: Atividade = {
+			const atividade: AtividadeArmazenada = {
 				id: `atv-${crypto.randomUUID()}`,
 				titulo: dados.titulo,
 				descricao: dados.descricao ?? undefined,
@@ -192,7 +248,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				atualizadaEm: em,
 			}
 			atividades = [...atividades, atividade]
-			return copiar(atividade)
+			return paraAtividade(atividade, fonte)
 		},
 		editar(ator, id, alteracoes) {
 			const atual = exigirAtor(ator)
@@ -205,7 +261,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				throw new ErroPermissao(
 					'Seu perfil não pode editar atividades no backlog.',
 				)
-			if (!podeEditarAtividade(atual, existente))
+			if (!capacidadesDaAtividadePara(atual, existente).editar)
 				throw new ErroPermissao(
 					'Atividades compartilhadas e de outros subsistemas são administradas apenas por Capitão ou Gestor.',
 				)
@@ -229,14 +285,20 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 						? alteracoes.estimativa
 						: existente.estimativa,
 			})
-			const erros = validarAtividade(proposta, contextoValidacao(fonte))
+			const erros = validarAtividade(
+				proposta,
+				contextoValidacao(fonte, {
+					subsistemaIds: existente.subsistemaIds,
+					responsavelIds: existente.responsavelIds,
+				}),
+			)
 			if (Object.keys(erros).length)
 				throw new ErroValidacao('Confira os campos indicados.', erros)
 			if (!podeCriarAtividade(atual, proposta.subsistemaIds))
 				throw new ErroPermissao(
 					'Atividades compartilhadas são administradas apenas por Capitão ou Gestor.',
 				)
-			const atualizada: Atividade = {
+			const atualizada: AtividadeArmazenada = {
 				...existente,
 				titulo: proposta.titulo,
 				descricao: proposta.descricao ?? undefined,
@@ -249,7 +311,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 			atividades = atividades.map((item) =>
 				item.id === id ? atualizada : item,
 			)
-			return copiar(atualizada)
+			return paraAtividade(atualizada, fonte)
 		},
 		arquivar(ator, id, motivo) {
 			const atual = exigirAtor(ator)
@@ -260,7 +322,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 			const existente = encontrar(id)
 			if (existente.arquivada)
 				throw new ErroConflito('Esta atividade já está arquivada.')
-			if (!podeArquivarAtividade(atual, existente))
+			if (!capacidadesDaAtividadePara(atual, existente).arquivar)
 				throw new ErroPermissao(
 					'Atividades compartilhadas e de outros subsistemas são arquivadas apenas por Capitão ou Gestor.',
 				)
@@ -269,6 +331,8 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				throw new ErroValidacao('Informe o motivo do arquivamento.', {
 					motivo: 'Informe o motivo do arquivamento.',
 				})
+			const fonte = opcoes.fonteEquipe()
+			const autor = fonte.integrantes.find((item) => item.id === atual.id)
 			const em = agora()
 			atividades = atividades.map((item) =>
 				item.id === id
@@ -278,6 +342,9 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 							arquivamento: {
 								motivo: texto,
 								autorId: atual.id,
+								autorNome:
+									autor?.nome ??
+									pessoaDaFonte(fonte, atual.id).nome,
 								em,
 							},
 							atualizadaEm: em,
