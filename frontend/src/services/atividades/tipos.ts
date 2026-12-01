@@ -24,6 +24,18 @@ export const ROTULOS_ESTADO: Record<EstadoAtividade, string> = {
 
 export type SituacaoSprint = 'planejada' | 'em-andamento' | 'encerrada'
 
+export const SITUACOES_SPRINT: readonly SituacaoSprint[] = [
+	'planejada',
+	'em-andamento',
+	'encerrada',
+]
+
+export const ROTULOS_SITUACAO_SPRINT: Record<SituacaoSprint, string> = {
+	planejada: 'Planejada',
+	'em-andamento': 'Em andamento',
+	encerrada: 'Encerrada',
+}
+
 /**
  * Sprint mínima para o Quadro e para as telas de Sprints da lane 3.
  * `inicioPlanejado` e `fimPlanejado` são datas ISO (`aaaa-mm-dd`);
@@ -192,7 +204,19 @@ export type CamposAtividade =
 	| 'prazo'
 	| 'estimativa'
 
-export type ErrosAtividade = Partial<Record<CamposAtividade | 'motivo', string>>
+export type ErrosAtividade = Partial<
+	Record<CamposAtividade | 'motivo' | 'confirmacao' | CamposSprint, string>
+>
+
+/** Campos de formulário do planejamento de Sprint. */
+export type CamposSprint = 'nome' | 'inicioPlanejado' | 'fimPlanejado'
+
+export type ErrosSprint = Partial<Record<CamposSprint, string>>
+
+/** Erros de período: somente as datas planejadas. */
+export type ErrosPeriodoSprint = Partial<
+	Record<'inicioPlanejado' | 'fimPlanejado', string>
+>
 
 export interface AtorBacklog {
 	id: string
@@ -237,6 +261,85 @@ export interface BacklogService {
 	criar(entrada: NovaAtividade): Promise<Atividade>
 	editar(id: string, alteracoes: AlteracaoAtividade): Promise<Atividade>
 	arquivar(id: string, motivo: string): Promise<void>
+	simularFalhaNaProximaConsulta?(): void | Promise<void>
+	restaurarDadosDemo?(): void | Promise<void>
+}
+
+/** Capacidades do perfil no planejamento de Sprints e na Alocação. */
+export interface CapacidadesSprints {
+	consultar: boolean
+	criar: boolean
+	editar: boolean
+	iniciar: boolean
+	alocar: boolean
+}
+
+export interface FiltrosSprints {
+	busca?: string
+	situacao?: SituacaoSprint
+}
+
+/** Sprint resumida para listagens e seleções, com a contagem de Atividades. */
+export interface OpcaoSprint extends Sprint {
+	/** Atividades visíveis ao ator e não arquivadas alocadas nesta Sprint. */
+	totalAtividades: number
+}
+
+/** Sprint com as Atividades alocadas e as capacidades de cada uma. */
+export interface SprintDetalhe extends Sprint {
+	atividades: AtividadeNoQuadro[]
+}
+
+export interface NovaSprint {
+	nome: string
+	inicioPlanejado: string
+	fimPlanejado: string
+}
+
+export interface AlteracaoSprint {
+	nome?: string
+	inicioPlanejado?: string
+	fimPlanejado?: string
+}
+
+/** Confirmação explícita exigida para iniciar uma Sprint. */
+export interface ConfirmacaoSprint {
+	confirmado: boolean
+}
+
+/** Motivo, em pt-BR, que impede a Alocação de uma Atividade. */
+export type CampoImpedimentoAlocacao = 'prazo' | 'estimativa' | 'responsavel'
+
+export interface ImpedimentoAlocacao {
+	campo: CampoImpedimentoAlocacao
+	mensagem: string
+}
+
+export interface OpcoesSprints {
+	capacidades: CapacidadesSprints
+	/** Todas as Sprints, ordenadas para a listagem. */
+	sprints: OpcaoSprint[]
+	/** Sprints que aceitam Alocação: planejadas e em andamento. */
+	disponiveis: OpcaoSprint[]
+}
+
+export interface SprintsService {
+	opcoesSprints(): Promise<OpcoesSprints>
+	listarSprints(filtros: FiltrosSprints): Promise<OpcaoSprint[]>
+	obterSprint(id: string): Promise<SprintDetalhe>
+	criarSprint(entrada: NovaSprint): Promise<SprintDetalhe>
+	editarSprint(
+		id: string,
+		alteracoes: AlteracaoSprint,
+	): Promise<SprintDetalhe>
+	iniciarSprint(
+		id: string,
+		confirmacao: ConfirmacaoSprint,
+	): Promise<SprintDetalhe>
+	alocarAtividade(
+		sprintId: string,
+		atividadeId: string,
+	): Promise<SprintDetalhe>
 	simularFalhaNaProximaConsulta?(): void | Promise<void>
 	restaurarDadosDemo?(): void | Promise<void>
 }

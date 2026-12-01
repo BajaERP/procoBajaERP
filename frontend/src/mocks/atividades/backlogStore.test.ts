@@ -287,6 +287,7 @@ test('filtros do serviço combinam busca, subsistema e responsável', () => {
 			.listar(ana, { subsistemaId: 'eletrica' })
 			.map((item) => item.id),
 		[
+			'atv-sprint-homologar-sensores',
 			'atv-chicote-externo',
 			'atv-documentacao-eletrica',
 			'atv-calibrar-sensores',
@@ -298,7 +299,9 @@ test('filtros do serviço combinam busca, subsistema e responsável', () => {
 			.map((item) => item.id),
 		[
 			'atv-cronograma-testes',
+			'atv-sprint-orcamento-rodas',
 			'atv-carenagem-compartilhada',
+			'atv-sprint-cronograma-fabricacao',
 			'atv-documentacao-eletrica',
 		],
 	)
