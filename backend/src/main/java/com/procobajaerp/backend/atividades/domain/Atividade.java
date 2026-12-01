@@ -135,6 +135,11 @@ public class Atividade {
         this.atualizadaEm = agora;
     }
 
+    public void atualizarPrazo(LocalDate novoPrazo, OffsetDateTime agora) {
+        this.prazo = novoPrazo;
+        this.atualizadaEm = agora;
+    }
+
     /**
      * Aplica uma transição de andamento do Kanban já validada pelo serviço. Concluir registra o instante da
      * conclusão; as demais transições preservam o que já estava gravado.
