@@ -746,10 +746,34 @@ test('arquivar no Backlog não ressuscita a atividade no Quadro', () => {
 	)
 	assert.throws(
 		() => quadro.transicionar(ana, 'atv-quadro-bancada', 'em-andamento'),
-		(error: unknown) => recusa(error, ErroPermissao),
+		(error: unknown) =>
+			recusa(error, ErroConflito, [
+				/arquivada e não faz parte do Quadro/,
+			]),
 		'arquivada é imutável no andamento',
 	)
-	assert.equal(quadro.obterQuadro(ana, 'atv-quadro-bancada').arquivada, true)
+})
+
+test('arquivada não se resolve pelo id no Quadro', () => {
+	const quadro = store()
+	quadro.arquivar(
+		ana,
+		'atv-quadro-bancada',
+		'Escopo absorvido pela bancada nova',
+	)
+	const conflito = (error: unknown) =>
+		recusa(error, ErroConflito, [/arquivada e não faz parte do Quadro/])
+
+	assert.throws(
+		() => quadro.obterQuadro(ana, 'atv-quadro-bancada'),
+		conflito,
+		'o id arquivado não é servido pelo detalhe do Quadro',
+	)
+	assert.throws(
+		() => quadro.transicionar(ana, 'atv-quadro-bancada', 'em-andamento'),
+		conflito,
+		'o arquivamento vence a recusa por capacidade',
+	)
 })
 
 test('falha simulada derruba apenas a próxima consulta do quadro', () => {

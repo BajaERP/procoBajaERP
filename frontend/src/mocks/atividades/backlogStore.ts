@@ -503,6 +503,10 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 			const atual = exigirAtor(ator)
 			const fonte = opcoes.fonteEquipe()
 			const atividade = exigirVisivel(id, atual, fonte)
+			if (atividade.arquivada)
+				throw new ErroConflito(
+					'Esta atividade está arquivada e não faz parte do Quadro.',
+				)
 			if (!atividade.alocacaoId)
 				throw new ErroConflito(
 					'Esta atividade não possui Alocação vigente e não está no Quadro.',
@@ -513,6 +517,10 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 			const atual = exigirAtor(ator)
 			const fonte = opcoes.fonteEquipe()
 			const existente = exigirVisivel(id, atual, fonte)
+			if (existente.arquivada)
+				throw new ErroConflito(
+					'Esta atividade está arquivada e não faz parte do Quadro.',
+				)
 			if (!existente.alocacaoId)
 				throw new ErroConflito(
 					'Esta atividade não possui Alocação vigente e não está no Quadro.',
@@ -522,14 +530,6 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				throw new ErroConflito(
 					'O resultado gravado no encerramento da Sprint não pode ser alterado pelo Quadro.',
 				)
-			if (atividade.estado === para)
-				throw new ErroConflito(
-					`A atividade já está em ${ROTULOS_ESTADO[para]}.`,
-				)
-			if (!transicaoPermitida(atividade.estado, para))
-				throw new ErroConflito(
-					`Transição inválida de ${ROTULOS_ESTADO[atividade.estado]} para ${ROTULOS_ESTADO[para]}.`,
-				)
 			const capacidades = capacidadesCompletas(atual, atividade)
 			const exigeMotivo =
 				para === 'em-andamento' && atividade.estado === 'concluida'
@@ -538,6 +538,20 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 					throw new ErroPermissao(
 						'Reabrir uma atividade concluída é exclusivo de Capitão, Gestor ou do Líder do subsistema exclusivo.',
 					)
+			} else if (!capacidades.atualizarAndamento) {
+				throw new ErroPermissao(
+					'Seu perfil não pode atualizar o andamento desta atividade.',
+				)
+			}
+			if (atividade.estado === para)
+				throw new ErroConflito(
+					`A atividade já está em ${ROTULOS_ESTADO[para]}.`,
+				)
+			if (!transicaoPermitida(atividade.estado, para))
+				throw new ErroConflito(
+					`Transição inválida de ${ROTULOS_ESTADO[atividade.estado]} para ${ROTULOS_ESTADO[para]}.`,
+				)
+			if (exigeMotivo) {
 				const texto = (motivo ?? '').trim()
 				if (!texto)
 					throw new ErroValidacao('Informe o motivo da reabertura.', {
@@ -552,10 +566,6 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 					)
 				atualizarEstado(existente, para, atual, texto)
 			} else {
-				if (!capacidades.atualizarAndamento)
-					throw new ErroPermissao(
-						'Seu perfil não pode atualizar o andamento desta atividade.',
-					)
 				atualizarEstado(existente, para, atual)
 			}
 			return comCapacidades(

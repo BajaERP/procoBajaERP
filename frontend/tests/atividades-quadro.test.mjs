@@ -380,10 +380,10 @@ test('detalhe de Sprint encerrada avisa e mantém a leitura como única opção'
 	)
 })
 
-test('detalhe ignora a Sprint encerrada quando a capacidade manda reabrir', async () => {
-	// Estado inconsistente de propósito: se o servidor entregar `reabrir: true`
-	// numa Sprint encerrada, o botão aparece mesmo assim. O quadro atual depende
-	// exclusivamente das capacidades, e o aviso de encerramento continua junto.
+test('detalhe ignora a capacidade de reabrir quando a Sprint está encerrada', async () => {
+	// Estado inconsistente de propósito: mesmo que o servidor entregue
+	// `reabrir: true` numa Sprint encerrada, a guarda defensiva do painel não
+	// oferece transição alguma e o aviso de encerramento continua visível.
 	const html = await renderComponent(ANDAMENTO, 'DetalheAndamento', {
 		atividade: {
 			...atividadeNoQuadro({
@@ -406,12 +406,18 @@ test('detalhe ignora a Sprint encerrada quando a capacidade manda reabrir', asyn
 	})
 
 	assert.match(html, /Sprint encerrada/)
-	assert.match(
+	assert.doesNotMatch(
 		html,
 		/Reabrir/,
-		'a capacidade, não o estado da Sprint, decide o botão',
+		'a Sprint encerrada vence a capacidade que manda reabrir',
 	)
+	assert.doesNotMatch(html, /Concluir/)
 	assert.match(textoVisivel(html), /não pode ser alterado pelo Quadro\./)
+	assert.doesNotMatch(
+		textoVisivel(html),
+		/não pode alterar o andamento atual/,
+		'o aviso genérico não se sobrepõe ao da Sprint encerrada',
+	)
 })
 
 test('diálogo de reabertura limita o motivo e conta os caracteres', async () => {

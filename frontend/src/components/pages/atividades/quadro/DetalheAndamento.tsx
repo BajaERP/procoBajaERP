@@ -160,11 +160,12 @@ export function DetalheAndamento({
 		}
 	}, [])
 
-	const transicoes = transicoesDisponiveis(
-		atividade.estado,
-		atividade.capacidades,
-	)
 	const sprintEncerrada = atividade.sprint?.situacao === 'encerrada'
+	// Guarda defensiva: uma Sprint encerrada nunca oferece transição, mesmo que
+	// a capacidade recebida contradiga o resultado gravado no encerramento.
+	const transicoes = sprintEncerrada
+		? []
+		: transicoesDisponiveis(atividade.estado, atividade.capacidades)
 	const mudando = executando !== null
 	const nomeSubsistema = (id: string) =>
 		opcoes.consulta.subsistemas.find((item) => item.id === id)?.nome ?? id

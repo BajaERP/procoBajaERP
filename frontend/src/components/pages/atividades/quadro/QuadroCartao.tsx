@@ -24,21 +24,23 @@ export function QuadroCartao({
 				onClick={() => onAbrir(atividade)}
 				className="group flex min-h-11 w-full flex-col gap-2 rounded-md border border-hairline bg-canvas p-3 text-left hover:border-red-light hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red"
 			>
-				<span className="flex flex-wrap items-start gap-2">
-					<span className="min-w-0 flex-1 break-words text-sm font-semibold text-ink">
-						{atividade.titulo}
-					</span>
-					{atividade.subsistemaIds.length > 1 && (
-						<span className="rounded-full bg-state-info-bg px-2 py-0.5 text-[11px] font-semibold text-state-info">
-							Compartilhada
-						</span>
-					)}
-					{sprintEncerrada && (
-						<span className="rounded-full bg-state-warning-bg px-2 py-0.5 text-[11px] font-semibold text-state-warning">
-							Sprint encerrada
-						</span>
-					)}
+				<span className="break-words text-sm font-semibold text-ink">
+					{atividade.titulo}
 				</span>
+				{(atividade.subsistemaIds.length > 1 || sprintEncerrada) && (
+					<span className="flex flex-wrap items-center gap-1.5">
+						{atividade.subsistemaIds.length > 1 && (
+							<span className="rounded-full bg-state-info-bg px-2 py-0.5 text-[11px] font-semibold text-state-info">
+								Compartilhada
+							</span>
+						)}
+						{sprintEncerrada && (
+							<span className="rounded-full bg-state-warning-bg px-2 py-0.5 text-[11px] font-semibold text-state-warning">
+								Sprint encerrada
+							</span>
+						)}
+					</span>
+				)}
 				<span className="break-words text-xs text-mute">
 					{nomesSubsistemas(atividade, subsistemas)}
 				</span>

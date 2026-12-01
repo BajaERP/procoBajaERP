@@ -19,6 +19,7 @@ export function ReabrirAtividadeDialog({
 	onReaberta: (atividade: AtividadeNoQuadro) => void
 }) {
 	const dialogRef = useRef<HTMLDialogElement>(null)
+	const motivoRef = useRef<HTMLTextAreaElement>(null)
 	const restaurarFoco = useRef(true)
 	const [motivo, setMotivo] = useState('')
 	const [erro, setErro] = useState<string | null>(null)
@@ -50,6 +51,7 @@ export function ReabrirAtividadeDialog({
 		if (!texto) {
 			setErro('Informe o motivo da reabertura.')
 			setFalha('Confira os campos indicados.')
+			motivoRef.current?.focus()
 			return
 		}
 		setSalvando(true)
@@ -139,6 +141,7 @@ export function ReabrirAtividadeDialog({
 						</label>
 						<textarea
 							id="reabrir-motivo"
+							ref={motivoRef}
 							value={motivo}
 							onChange={(event) => setMotivo(event.target.value)}
 							rows={4}
