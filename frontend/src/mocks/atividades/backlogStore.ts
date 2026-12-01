@@ -66,6 +66,7 @@ function normalizarNova(entrada: NovaAtividade): NovaAtividade {
 		subsistemaIds: semDuplicatas(entrada.subsistemaIds),
 		responsavelIds: semDuplicatas(entrada.responsavelIds),
 		prazo: entrada.prazo?.trim() || null,
+		prioridade: entrada.prioridade ?? 'MEDIA',
 		estimativa: entrada.estimativa ?? null,
 	}
 }
@@ -83,6 +84,7 @@ function paraAtividade(
 			pessoaDaFonte(fonte, id),
 		),
 		prazo: atividade.prazo,
+		prioridade: atividade.prioridade,
 		estimativa: atividade.estimativa,
 		arquivada: atividade.arquivada,
 		arquivamento: atividade.arquivamento
@@ -241,6 +243,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				subsistemaIds: dados.subsistemaIds,
 				responsavelIds: dados.responsavelIds ?? [],
 				prazo: dados.prazo ?? null,
+				prioridade: dados.prioridade ?? 'MEDIA',
 				estimativa: dados.estimativa ?? null,
 				arquivada: false,
 				arquivamento: null,
@@ -280,6 +283,10 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 					alteracoes.prazo !== undefined
 						? alteracoes.prazo
 						: existente.prazo,
+				prioridade:
+					alteracoes.prioridade !== undefined
+						? alteracoes.prioridade
+						: existente.prioridade,
 				estimativa:
 					alteracoes.estimativa !== undefined
 						? alteracoes.estimativa
@@ -305,6 +312,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				subsistemaIds: proposta.subsistemaIds,
 				responsavelIds: proposta.responsavelIds ?? [],
 				prazo: proposta.prazo ?? null,
+				prioridade: proposta.prioridade ?? 'MEDIA',
 				estimativa: proposta.estimativa ?? null,
 				atualizadaEm: agora(),
 			}

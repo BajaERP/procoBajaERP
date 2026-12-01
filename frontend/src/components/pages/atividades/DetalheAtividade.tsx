@@ -139,6 +139,19 @@ export function DetalheAtividade({
 					</h3>
 					<dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
 						<div className="rounded-md border border-hairline bg-surface-soft p-3">
+							<dt className="text-xs text-mute">Prioridade</dt>
+							<dd className="mt-1 text-sm font-semibold text-ink">
+								{
+									{
+										BAIXA: 'Baixa',
+										MEDIA: 'Média',
+										ALTA: 'Alta',
+										URGENTE: 'Urgente',
+									}[atividade.prioridade]
+								}
+							</dd>
+						</div>
+						<div className="rounded-md border border-hairline bg-surface-soft p-3">
 							<dt className="text-xs text-mute">Prazo</dt>
 							<dd className="mt-1 text-sm font-semibold text-ink">
 								{formatarData(atividade.prazo)}

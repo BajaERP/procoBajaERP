@@ -1,6 +1,7 @@
 import { createHashRouter, Navigate } from 'react-router-dom'
 import { Shell } from './Shell'
 import { ProtectedRoute } from './ProtectedRoute'
+import { DEMO_MODE } from '../services/demoMode'
 
 import WelcomePage from '../pages/WelcomePage'
 import LoginPage from '../pages/LoginPage'
@@ -43,24 +44,38 @@ export const router = createHashRouter([
 				path: 'governanca',
 				element: <PlaceholderPage title="Governança" />,
 			},
-			{
-				path: 'atividades',
-				Component: AtividadesPage,
-				children: [
-					{ index: true, element: <Navigate to="backlog" replace /> },
-					{
-						path: 'quadro',
-						element: (
-							<PlaceholderPage title="Quadro de atividades" />
-						),
-					},
-					{ path: 'backlog', Component: BacklogPage },
-					{
-						path: 'sprints',
-						element: <PlaceholderPage title="Sprints" />,
-					},
-				],
-			},
+			...(DEMO_MODE
+				? [
+						{
+							path: 'atividades',
+							Component: AtividadesPage,
+							children: [
+								{
+									index: true,
+									element: <Navigate to="backlog" replace />,
+								},
+								{
+									path: 'quadro',
+									element: (
+										<PlaceholderPage title="Quadro de atividades" />
+									),
+								},
+								{ path: 'backlog', Component: BacklogPage },
+								{
+									path: 'sprints',
+									element: (
+										<PlaceholderPage title="Sprints" />
+									),
+								},
+							],
+						},
+					]
+				: [
+						{
+							path: 'atividades/*',
+							element: <Navigate to="/app/dashboard" replace />,
+						},
+					]),
 			{ path: 'financeiro', Component: FinanceiroPage },
 			{ path: 'competicoes', Component: CompeticoesPage },
 			{ path: 'documentacao', Component: DocumentacaoPage },

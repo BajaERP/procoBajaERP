@@ -1,4 +1,4 @@
-import type { Estimativa } from '../../services/atividades/tipos.ts'
+import type { Estimativa, Prioridade } from '../../services/atividades/tipos.ts'
 import type { Integrante, SubsistemaDemo } from '../../services/equipeTypes.ts'
 import { createDemoStore } from '../equipeStore.ts'
 
@@ -29,6 +29,7 @@ export interface AtividadeArmazenada {
 	subsistemaIds: string[]
 	responsavelIds: string[]
 	prazo: string | null
+	prioridade: Prioridade
 	estimativa: Estimativa | null
 	arquivada: boolean
 	arquivamento?: ArquivamentoArmazenado | null
@@ -63,7 +64,7 @@ export function criarSeedBacklog(
 		em,
 	})
 
-	const atividades: AtividadeArmazenada[] = [
+	const atividades: Omit<AtividadeArmazenada, 'prioridade'>[] = [
 		{
 			id: 'atv-suspensao-dianteira',
 			titulo: 'Revisar geometria da suspensão dianteira',
@@ -205,5 +206,7 @@ export function criarSeedBacklog(
 		},
 	]
 
-	return atividades.filter((atividade) => atividade.subsistemaIds.length > 0)
+	return atividades
+		.filter((atividade) => atividade.subsistemaIds.length > 0)
+		.map((atividade) => ({ ...atividade, prioridade: 'MEDIA' }))
 }
