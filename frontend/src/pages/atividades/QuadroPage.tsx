@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react'
 import { CalendarRange } from 'lucide-react'
+import { toast } from 'sonner'
 import { useAuth } from '../../contexts/AuthContext'
 import { DEMO_MODE } from '../../services/demoMode'
 import {
 	quadroService,
 	registrarAtorQuadro,
 } from '../../services/atividades/quadro'
-import type {
-	AtividadeNoQuadro,
-	FiltrosQuadro,
-	OpcoesQuadro,
+import {
+	ROTULOS_ESTADO,
+	type AtividadeNoQuadro,
+	type FiltrosQuadro,
+	type OpcoesQuadro,
 } from '../../services/atividades/tipos'
 import { QuadroFiltros } from '../../components/pages/atividades/quadro/QuadroFiltros'
 import { QuadroColunas } from '../../components/pages/atividades/quadro/QuadroColunas'
@@ -19,6 +21,7 @@ import {
 	QuadroSomenteLeitura,
 	QuadroVazio,
 } from '../../components/pages/atividades/quadro/QuadroEstados'
+import { DetalheAndamento } from '../../components/pages/atividades/quadro/DetalheAndamento'
 import { Notifications } from '../../components/shared/Notifications'
 
 type EstadoOpcoes =
@@ -130,6 +133,15 @@ export default function QuadroPage() {
 		quadroState.status === 'ready' ? quadroState.atividades : []
 	const temFiltros = Boolean(filtros.subsistemaId || filtros.responsavelId)
 
+	function aoAtualizarDetalhe(atualizada: AtividadeNoQuadro) {
+		setDetalhe(atualizada)
+		setRevisao((valor) => valor + 1)
+		toast.success(
+			`Andamento atualizado: ${ROTULOS_ESTADO[atualizada.estado]}.`,
+			{ toasterId: 'atividades-quadro' },
+		)
+	}
+
 	function simularFalha() {
 		void quadroService.simularFalhaNaProximaConsulta?.()
 		setTentativaQuadro((valor) => valor + 1)
@@ -231,6 +243,15 @@ export default function QuadroPage() {
 					</>
 				)}
 			</section>
+
+			{detalhe && opcoes && (
+				<DetalheAndamento
+					atividade={detalhe}
+					opcoes={opcoes}
+					onClose={() => setDetalhe(null)}
+					onAtualizada={aoAtualizarDetalhe}
+				/>
+			)}
 		</>
 	)
 }

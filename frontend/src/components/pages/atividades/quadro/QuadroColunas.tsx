@@ -47,7 +47,14 @@ export function QuadroColunas({
 								>
 									{ROTULOS_ESTADO[estado]}
 								</h3>
-								<span className="inline-flex min-w-6 items-center justify-center rounded-full bg-surface-raised px-2 py-0.5 text-xs font-semibold text-body">
+								<span
+									aria-label={
+										itens.length === 1
+											? '1 atividade'
+											: `${itens.length} atividades`
+									}
+									className="inline-flex min-w-6 items-center justify-center rounded-full bg-surface-raised px-2 py-0.5 text-xs font-semibold text-body"
+								>
 									{itens.length}
 								</span>
 							</header>
