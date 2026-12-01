@@ -95,6 +95,7 @@ const payloadAtividade = {
 		{ id: 9, nome: 'Ana Ribeiro', subsistemaId: null, ativo: true },
 	],
 	prazo: '2026-12-10',
+	prioridade: 'ALTA',
 	estimativa: 13,
 	arquivada: true,
 	arquivamento: {
@@ -136,6 +137,7 @@ test('adaptador resolve nomes de responsáveis e do autor do arquivamento', asyn
 		em: '2026-11-22T14:05:00.000Z',
 	})
 	assert.equal(atividade.estimativa, 13)
+	assert.equal(atividade.prioridade, 'ALTA')
 	assert.equal(atividade.prazo, '2026-12-10')
 	assert.equal(atividade.criadaEm, payloadAtividade.criadaEm)
 	assert.equal(chamadaDe('/api/atividades/7')?.method, 'GET')
@@ -147,6 +149,7 @@ test('atividade ativa sem arquivamento e sem descrição mapeia para o domínio'
 			...payloadAtividade,
 			descricao: null,
 			prazo: null,
+			prioridade: 'MEDIA',
 			estimativa: null,
 			arquivada: false,
 			arquivamento: null,
@@ -160,6 +163,7 @@ test('atividade ativa sem arquivamento e sem descrição mapeia para o domínio'
 	assert.equal(atividade.descricao, undefined)
 	assert.equal(atividade.prazo, null)
 	assert.equal(atividade.estimativa, null)
+	assert.equal(atividade.prioridade, 'MEDIA')
 })
 
 test('arquivamento sem autor não estoura e devolve autor vazio', async () => {
@@ -352,6 +356,7 @@ test('edição envia apenas os campos alterados com ids numéricos', async () =>
 		subsistemaIds: ['12', '34'],
 		responsavelIds: ['3'],
 		prazo: null,
+		prioridade: 'URGENTE',
 	})
 
 	const edicao = chamadaDe('/api/atividades/7')
@@ -361,10 +366,12 @@ test('edição envia apenas os campos alterados com ids numéricos', async () =>
 		subsistemaIds: [12, 34],
 		responsavelIds: [3],
 		prazo: null,
+		prioridade: 'URGENTE',
 	})
 	const corpo = (edicao?.body ?? {}) as Record<string, unknown>
 	assert.deepEqual(Object.keys(corpo).sort(), [
 		'prazo',
+		'prioridade',
 		'responsavelIds',
 		'subsistemaIds',
 		'titulo',
@@ -381,6 +388,7 @@ test('criação converte ids e devolve a atividade mapeada', async () => {
 		subsistemaIds: ['12'],
 		responsavelIds: ['5'],
 		estimativa: 5,
+		prioridade: 'URGENTE',
 	})
 
 	const criacao = chamadaDe('/api/atividades')
@@ -391,6 +399,7 @@ test('criação converte ids e devolve a atividade mapeada', async () => {
 		subsistemaIds: [12],
 		responsavelIds: [5],
 		prazo: null,
+		prioridade: 'URGENTE',
 		estimativa: 5,
 	})
 	assert.equal(atividade.id, '7')

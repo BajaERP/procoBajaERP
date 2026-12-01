@@ -31,6 +31,7 @@ import type {
 	NovaAtividade,
 	OpcoesBacklog,
 	OpcoesQuadro,
+	Prioridade,
 	RegistroAndamento,
 } from '../../services/atividades/tipos.ts'
 import {
@@ -99,6 +100,7 @@ function normalizarNova(entrada: NovaAtividade): NovaAtividade {
 		subsistemaIds: semDuplicatas(entrada.subsistemaIds),
 		responsavelIds: semDuplicatas(entrada.responsavelIds),
 		prazo: entrada.prazo?.trim() || null,
+		prioridade: entrada.prioridade ?? 'MEDIA',
 		estimativa: entrada.estimativa ?? null,
 	}
 }
@@ -124,6 +126,7 @@ function paraAtividade(
 			pessoaDaFonte(fonte, id),
 		),
 		prazo: atividade.prazo,
+		prioridade: atividade.prioridade ?? 'MEDIA',
 		estimativa: atividade.estimativa,
 		arquivada: atividade.arquivada,
 		arquivamento: atividade.arquivamento
@@ -337,6 +340,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				subsistemaIds: nova.subsistemaIds,
 				responsavelIds: nova.responsavelIds ?? [],
 				prazo: nova.prazo ?? null,
+				prioridade: nova.prioridade as Prioridade,
 				estimativa: nova.estimativa ?? null,
 				arquivada: false,
 				arquivamento: null,
@@ -382,6 +386,10 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 					alteracoes.prazo !== undefined
 						? alteracoes.prazo
 						: existente.prazo,
+				prioridade:
+					alteracoes.prioridade !== undefined
+						? alteracoes.prioridade
+						: existente.prioridade,
 				estimativa:
 					alteracoes.estimativa !== undefined
 						? alteracoes.estimativa
@@ -407,6 +415,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				subsistemaIds: proposta.subsistemaIds,
 				responsavelIds: proposta.responsavelIds ?? [],
 				prazo: proposta.prazo ?? null,
+				prioridade: proposta.prioridade as Prioridade,
 				estimativa: proposta.estimativa ?? null,
 				atualizadaEm: agora(),
 			}

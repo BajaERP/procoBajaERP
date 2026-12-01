@@ -2,6 +2,7 @@ import type { UserRole } from '../../contexts/AuthContext.ts'
 import { dataIsoValida } from './datas.ts'
 import {
 	ESTIMATIVAS,
+	PRIORIDADES,
 	type Atividade,
 	type AtorBacklog,
 	type CapacidadesAtividade,
@@ -264,6 +265,13 @@ export function validarAtividade(
 		!ESTIMATIVAS.includes(dados.estimativa)
 	)
 		erros.estimativa = 'Use 1, 2, 3, 5, 8, 13 ou 21.'
+
+	if (
+		dados.prioridade !== null &&
+		dados.prioridade !== undefined &&
+		!PRIORIDADES.includes(dados.prioridade)
+	)
+		erros.prioridade = 'Use uma prioridade válida.'
 
 	return erros
 }

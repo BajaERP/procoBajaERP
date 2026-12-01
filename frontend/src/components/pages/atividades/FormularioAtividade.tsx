@@ -14,12 +14,14 @@ import {
 } from '../../../services/atividades/regras'
 import {
 	ESTIMATIVAS,
+	PRIORIDADES,
 	type Atividade,
 	type ErrosAtividade,
 	type EscopoOpcoes,
 	type Estimativa,
 	type NovaAtividade,
 	type OpcoesBacklog,
+	type Prioridade,
 } from '../../../services/atividades/tipos'
 
 const controle =
@@ -58,6 +60,9 @@ export function FormularioAtividade({
 		atividade?.responsaveis.map((item) => item.id) ?? [],
 	)
 	const [prazo, setPrazo] = useState(atividade?.prazo ?? '')
+	const [prioridade, setPrioridade] = useState<Prioridade>(
+		atividade?.prioridade ?? 'MEDIA',
+	)
 	const [estimativa, setEstimativa] = useState(
 		atividade?.estimativa ? String(atividade.estimativa) : '',
 	)
@@ -152,6 +157,7 @@ export function FormularioAtividade({
 			subsistemaIds,
 			responsavelIds,
 			prazo: prazo || null,
+			prioridade,
 			estimativa:
 				estimativa === '' ? null : (Number(estimativa) as Estimativa),
 		}
@@ -466,6 +472,48 @@ export function FormularioAtividade({
 					)}
 
 					<div className="grid gap-4 sm:grid-cols-2">
+						<div>
+							<label
+								htmlFor="atividade-prioridade"
+								className="mb-1.5 block text-xs font-medium text-body"
+							>
+								Prioridade
+							</label>
+							<select
+								id="atividade-prioridade"
+								name="prioridade"
+								value={prioridade}
+								onChange={(event) =>
+									setPrioridade(
+										event.target.value as Prioridade,
+									)
+								}
+								aria-invalid={!!erros.prioridade}
+								aria-describedby={
+									erros.prioridade
+										? 'atividade-prioridade-erro'
+										: undefined
+								}
+								className={controle}
+							>
+								{PRIORIDADES.map((valor) => (
+									<option key={valor} value={valor}>
+										{
+											{
+												BAIXA: 'Baixa',
+												MEDIA: 'Média',
+												ALTA: 'Alta',
+												URGENTE: 'Urgente',
+											}[valor]
+										}
+									</option>
+								))}
+							</select>
+							<ErroCampo
+								id="atividade-prioridade-erro"
+								mensagem={erros.prioridade}
+							/>
+						</div>
 						<div>
 							<label
 								htmlFor="atividade-prazo"

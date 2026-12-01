@@ -100,6 +100,25 @@ test('semente cobre compartilhada, responsável externo, opcionais vazios e arqu
 	assert.equal(ativa.arquivamento?.em, '2026-11-22T14:05:00.000Z')
 })
 
+test('criação aplica prioridade média por padrão e preserva prioridade escolhida', () => {
+	const backlog = store()
+	const padrao = backlog.criar(ana, {
+		titulo: 'Revisar chicote',
+		subsistemaIds: ['eletrica'],
+	})
+	assert.equal(padrao.prioridade, 'MEDIA')
+
+	const urgente = backlog.criar(ana, {
+		titulo: 'Validar proteção elétrica',
+		subsistemaIds: ['eletrica'],
+		prioridade: 'URGENTE',
+	})
+	assert.equal(urgente.prioridade, 'URGENTE')
+
+	const atualizada = backlog.editar(ana, urgente.id, { prioridade: 'ALTA' })
+	assert.equal(atualizada.prioridade, 'ALTA')
+})
+
 test('a lista ativa exclui arquivadas e a opção de histórico as inclui', () => {
 	const backlog = store()
 	const ativas = backlog.listar(ana, {})
