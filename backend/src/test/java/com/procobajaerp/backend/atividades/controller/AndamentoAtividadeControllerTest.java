@@ -144,6 +144,30 @@ class AndamentoAtividadeControllerTest extends TesteDeIntegracao {
     }
 
     @Test
+    void emAtividadeArquivadaQuemNaoTemPermissaoRecebe403EQuemTemRecebe409() throws Exception {
+        long id = criarAtividade("Peça descontinuada", List.of(chassi), List.of(membroChassi));
+        alterarStatus("capitao", id, "EM_ANDAMENTO", null).andExpect(status().isOk());
+        alterarStatus("capitao", id, "CONCLUIDA", null).andExpect(status().isOk());
+        mvc.perform(json(post("/api/atividades/{id}/arquivamento", id), Map.of("motivo", "Projeto mudou"))
+                        .session(login("capitao")))
+                .andExpect(status().isOk());
+        long eventosAntes = eventos(id);
+
+        // Sem permissão: 403, antes de revelar qualquer conflito de estado.
+        alterarStatus("orientador", id, "EM_ANDAMENTO", null).andExpect(status().isForbidden());
+        alterarStatus("membro-eletronica", id, "EM_ANDAMENTO", null).andExpect(status().isNotFound());
+        reabrir("orientador", id, "Voltou ao projeto").andExpect(status().isForbidden());
+        reabrir("membro-chassi", id, "Voltou ao projeto").andExpect(status().isForbidden());
+        // Com permissão: o bloqueio é o arquivamento, 409.
+        alterarStatus("capitao", id, "EM_ANDAMENTO", null).andExpect(status().isConflict());
+        alterarStatus("membro-chassi", id, "EM_ANDAMENTO", null).andExpect(status().isConflict());
+        reabrir("capitao", id, "Voltou ao projeto").andExpect(status().isConflict());
+        reabrir("liderchassi", id, "Voltou ao projeto").andExpect(status().isConflict());
+
+        assertThat(eventos(id)).isEqualTo(eventosAntes);
+    }
+
+    @Test
     void liderReabreAtividadeExclusivaSemApagarDesfechoDeSprintEncerrada() throws Exception {
         long id = criarAtividade("Fabricar gaiola", List.of(chassi), List.of(membroChassi));
         alterarStatus("membro-chassi", id, "EM_ANDAMENTO", null).andExpect(status().isOk());
