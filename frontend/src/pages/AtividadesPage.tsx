@@ -1,4 +1,5 @@
 import { Link, Outlet, useLocation } from 'react-router-dom'
+import { IndicacoesPainel } from '../components/pages/atividades/indicacoes/IndicacoesPainel'
 
 const TABS = [
 	{ label: 'Quadro', to: '/app/atividades/quadro', id: 'quadro' },
@@ -22,6 +23,8 @@ export default function AtividadesPage() {
 					as Sprints.
 				</p>
 			</header>
+
+			<IndicacoesPainel />
 
 			<nav
 				aria-label="Áreas de Atividades e Sprints"

@@ -1,5 +1,8 @@
 import { ordenarSprints } from '../../../../services/atividades/regras'
-import type { OpcaoSprint } from '../../../../services/atividades/tipos'
+import type {
+	Indicacao,
+	OpcaoSprint,
+} from '../../../../services/atividades/tipos'
 import { SprintCartao } from './SprintCartao'
 import {
 	ORDEM_GRUPOS_SPRINT,
@@ -9,9 +12,11 @@ import {
 
 export function SprintsGrupos({
 	sprints,
+	indicacoes = [],
 	onAbrir,
 }: {
 	sprints: OpcaoSprint[]
+	indicacoes?: Indicacao[]
 	onAbrir: (sprint: OpcaoSprint) => void
 }) {
 	const ordenadas = ordenarSprints(sprints)
@@ -56,6 +61,7 @@ export function SprintsGrupos({
 								<SprintCartao
 									key={sprint.id}
 									sprint={sprint}
+									indicacoes={indicacoes}
 									onAbrir={onAbrir}
 								/>
 							))}

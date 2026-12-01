@@ -8,9 +8,15 @@ import {
 	registrarAtorQuadro,
 } from '../../services/atividades/quadro'
 import {
+	DEMO_INDICACOES_CHANGED,
+	indicacoesService,
+	registrarAtorIndicacoes,
+} from '../../services/atividades/indicacoes'
+import {
 	ROTULOS_ESTADO,
 	type AtividadeNoQuadro,
 	type FiltrosQuadro,
+	type Indicacao,
 	type OpcoesQuadro,
 } from '../../services/atividades/tipos'
 import { QuadroFiltros } from '../../components/pages/atividades/quadro/QuadroFiltros'
@@ -51,17 +57,18 @@ export default function QuadroPage() {
 	const [tentativaQuadro, setTentativaQuadro] = useState(0)
 	const [revisao, setRevisao] = useState(0)
 	const [detalhe, setDetalhe] = useState<AtividadeNoQuadro | null>(null)
+	const [indicacoes, setIndicacoes] = useState<Indicacao[]>([])
 
 	useEffect(() => {
-		registrarAtorQuadro(
-			user
-				? {
-						id: user.id,
-						perfil: user.role,
-						subsistemaId: user.subsistemaId,
-					}
-				: null,
-		)
+		const ator = user
+			? {
+					id: user.id,
+					perfil: user.role,
+					subsistemaId: user.subsistemaId,
+				}
+			: null
+		registrarAtorQuadro(ator)
+		registrarAtorIndicacoes(ator)
 	}, [user?.id, user?.role, user?.subsistemaId])
 
 	useEffect(() => {
@@ -125,6 +132,35 @@ export default function QuadroPage() {
 		revisao,
 		tentativaQuadro,
 		filtros,
+	])
+
+	// Uma única consulta alimenta os badges de todos os cards; as páginas são
+	// somente leitura das indicações e usam o id para casar com o cartão.
+	useEffect(() => {
+		let ativo = true
+		const carregar = () => {
+			indicacoesService
+				.listarIndicacoes({})
+				.then((lista) => {
+					if (ativo) setIndicacoes(lista)
+				})
+				.catch(() => {
+					if (ativo) setIndicacoes([])
+				})
+		}
+		carregar()
+		window.addEventListener(DEMO_INDICACOES_CHANGED, carregar)
+		return () => {
+			ativo = false
+			window.removeEventListener(DEMO_INDICACOES_CHANGED, carregar)
+		}
+	}, [
+		user?.id,
+		user?.role,
+		user?.subsistemaId,
+		dataRevision,
+		revisao,
+		tentativaQuadro,
 	])
 
 	const opcoes = opcoesState.status === 'ready' ? opcoesState.data : null
@@ -225,6 +261,7 @@ export default function QuadroPage() {
 								subsistemas={
 									opcoesState.data.consulta.subsistemas
 								}
+								indicacoes={indicacoes}
 								onAbrir={setDetalhe}
 							/>
 						)}
