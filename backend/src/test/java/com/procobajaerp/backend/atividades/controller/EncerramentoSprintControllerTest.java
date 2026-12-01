@@ -5,6 +5,8 @@ import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -466,6 +468,186 @@ class EncerramentoSprintControllerTest extends TesteDeIntegracao {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.resumo.totalPassagens").value(1))
                 .andExpect(jsonPath("$.naoConcluidas[*].atividadeId", containsInAnyOrder((int) atvFreios)));
+    }
+
+    @Test
+    void transferenciaExigeRequisitosDeAlocacaoMasBacklogAceitaRequisitosAusentes() throws Exception {
+        long s1 = criarSprint("Sprint Origem", "2026-12-01", "2026-12-15");
+        long s2 = criarSprint("Sprint Destino", "2026-12-16", "2026-12-30");
+        iniciarSprint(s1);
+
+        long respTemporario = usuario("membro-temp", Perfil.MEMBRO, chassi);
+        long semResp = criarAtividade("Sem responsável após desativação", "2026-12-10", chassi, respTemporario);
+        long outraPendente = criarAtividade("Outra pendente válida", "2026-12-10", chassi, membroChassi);
+        alocar(s1, semResp);
+        alocar(s1, outraPendente);
+
+        mvc.perform(post("/api/usuarios/{id}/desativacao", respTemporario).with(csrf()).session(login("capitao")))
+                .andExpect(status().isOk());
+
+        mvc.perform(json(post("/api/sprints/{id}/alocacoes/{atv}/retirada", s1, semResp), """
+                {"motivo":"Tentar transferir sem responsável ativo","destino":{"tipo":"SPRINT","sprintId":%d}}
+                """.formatted(s2)).session(login("capitao")))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.requisitosFaltantes", containsInAnyOrder("RESPONSAVEL_ATIVO")));
+
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM atividades_sprints WHERE atividade_id = ? AND sprint_id = ? AND saida_em IS NULL",
+                Integer.class, semResp, s1)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM atividades_sprints WHERE sprint_id = ?", Integer.class, s2)).isEqualTo(0);
+
+        mvc.perform(json(post("/api/sprints/{id}/encerramento", s1), """
+                {
+                  "confirmacao":true,
+                  "destinosPendencias":[
+                    {"atividadeId":%d,"destino":{"tipo":"SPRINT","sprintId":%d}},
+                    {"atividadeId":%d,"destino":{"tipo":"BACKLOG"}}
+                  ]
+                }
+                """.formatted(semResp, s2, outraPendente)).session(login("capitao")))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.pendenciasInvalidas[*].atividadeId", containsInAnyOrder((int) semResp)))
+                .andExpect(jsonPath("$.pendenciasInvalidas[0].requisitosFaltantes",
+                        containsInAnyOrder("RESPONSAVEL_ATIVO")));
+
+        assertThat(jdbc.queryForObject("SELECT encerrada_em IS NULL FROM sprints WHERE id = ?", Boolean.class, s1))
+                .isTrue();
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM atividades_sprints WHERE sprint_id = ? AND saida_em IS NULL",
+                Integer.class, s1)).isEqualTo(2);
+
+        mvc.perform(json(post("/api/sprints/{id}/encerramento", s1), """
+                {
+                  "confirmacao":true,
+                  "destinosPendencias":[
+                    {"atividadeId":%d,"destino":{"tipo":"BACKLOG"}},
+                    {"atividadeId":%d,"destino":{"tipo":"BACKLOG"}}
+                  ]
+                }
+                """.formatted(semResp, outraPendente)).session(login("capitao")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resumo.naoConcluidas").value(2));
+    }
+
+    @Test
+    void historicoEResultadoPreservamAutoresMotivosEDestinosDeCadaMovimento() throws Exception {
+        long sA = criarSprint("Sprint A", "2026-12-01", "2026-12-15");
+        long sB = criarSprint("Sprint B", "2026-12-16", "2026-12-30");
+        iniciarSprint(sA);
+
+        long id = criarAtividade("Suporte de bateria", "2026-12-10", chassi, membroChassi);
+        alocar(sA, id);
+
+        mvc.perform(json(post("/api/sprints/{id}/alocacoes/{atv}/retirada", sA, id), """
+                {"motivo":"Replanejado pelo capitão","destino":{"tipo":"SPRINT","sprintId":%d}}
+                """.formatted(sB)).session(login("capitao")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.alocacaoEncerrada.encerradaPor.id").value((int) capitao))
+                .andExpect(jsonPath("$.alocacaoEncerrada.motivo").value("Replanejado pelo capitão"));
+
+        mvc.perform(json(post("/api/sprints/{id}/alocacoes/{atv}/retirada", sB, id), """
+                {"motivo":"Aguardando fornecedor","destino":{"tipo":"BACKLOG"}}
+                """).session(login("gestor")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.alocacaoEncerrada.transferidaPor.id").value((int) capitao))
+                .andExpect(jsonPath("$.alocacaoEncerrada.motivoEntrada").value("Replanejado pelo capitão"))
+                .andExpect(jsonPath("$.alocacaoEncerrada.encerradaPor.id").value((int) gestor))
+                .andExpect(jsonPath("$.alocacaoEncerrada.motivo").value("Aguardando fornecedor"));
+
+        mvc.perform(get("/api/atividades/{id}/historico", id).session(login("capitao")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.alocacoes", hasSize(2)))
+                .andExpect(jsonPath("$.alocacoes[0].sprint.id").value((int) sA))
+                .andExpect(jsonPath("$.alocacoes[0].origem").value("INICIAL"))
+                .andExpect(jsonPath("$.alocacoes[0].transferidaPor").value(nullValue()))
+                .andExpect(jsonPath("$.alocacoes[0].motivoEntrada").value(nullValue()))
+                .andExpect(jsonPath("$.alocacoes[0].encerradaPor.id").value((int) capitao))
+                .andExpect(jsonPath("$.alocacoes[0].motivoRetirada").value("Replanejado pelo capitão"))
+                .andExpect(jsonPath("$.alocacoes[0].destino.tipo").value("SPRINT"))
+                .andExpect(jsonPath("$.alocacoes[0].destino.sprint.id").value((int) sB))
+                .andExpect(jsonPath("$.alocacoes[1].sprint.id").value((int) sB))
+                .andExpect(jsonPath("$.alocacoes[1].origem").value("TRANSFERENCIA"))
+                .andExpect(jsonPath("$.alocacoes[1].transferidaPor.id").value((int) capitao))
+                .andExpect(jsonPath("$.alocacoes[1].motivoEntrada").value("Replanejado pelo capitão"))
+                .andExpect(jsonPath("$.alocacoes[1].encerradaPor.id").value((int) gestor))
+                .andExpect(jsonPath("$.alocacoes[1].motivoRetirada").value("Aguardando fornecedor"))
+                .andExpect(jsonPath("$.alocacoes[1].destino.tipo").value("BACKLOG"));
+
+        mvc.perform(get("/api/sprints/{id}/resultado", sA).session(login("capitao")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.retiradas[0].transferidaPor").value(nullValue()))
+                .andExpect(jsonPath("$.retiradas[0].motivoEntrada").value(nullValue()))
+                .andExpect(jsonPath("$.retiradas[0].encerradaPor.id").value((int) capitao))
+                .andExpect(jsonPath("$.retiradas[0].motivo").value("Replanejado pelo capitão"))
+                .andExpect(jsonPath("$.retiradas[0].destino.sprint.id").value((int) sB));
+
+        mvc.perform(get("/api/sprints/{id}/resultado", sB).session(login("capitao")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.retiradas[0].transferidaPor.id").value((int) capitao))
+                .andExpect(jsonPath("$.retiradas[0].motivoEntrada").value("Replanejado pelo capitão"))
+                .andExpect(jsonPath("$.retiradas[0].encerradaPor.id").value((int) gestor))
+                .andExpect(jsonPath("$.retiradas[0].motivo").value("Aguardando fornecedor"))
+                .andExpect(jsonPath("$.retiradas[0].destino.tipo").value("BACKLOG"));
+    }
+
+    @Test
+    void encerramentoPreservaEstadoPausadaEEmAndamentoMesmoAposAlteracaoPosterior() throws Exception {
+        long s1 = criarSprint("Sprint Estados", "2026-12-01", "2026-12-15");
+        long s2 = criarSprint("Sprint Seguinte", "2026-12-16", "2026-12-30");
+        iniciarSprint(s1);
+
+        long pausada = criarAtividade("Pendência pausada", "2026-12-10", chassi, membroChassi);
+        long emAndamento = criarAtividade("Pendência em andamento", "2026-12-10", chassi, membroChassi);
+        alocar(s1, pausada);
+        alocar(s1, emAndamento);
+
+        alterarStatus(pausada, "EM_ANDAMENTO");
+        alterarStatus(pausada, "PAUSADA");
+        alterarStatus(emAndamento, "EM_ANDAMENTO");
+
+        mvc.perform(json(post("/api/sprints/{id}/encerramento", s1), """
+                {
+                  "confirmacao":true,
+                  "destinosPendencias":[
+                    {"atividadeId":%d,"destino":{"tipo":"BACKLOG"}},
+                    {"atividadeId":%d,"destino":{"tipo":"SPRINT","sprintId":%d}}
+                  ]
+                }
+                """.formatted(pausada, emAndamento, s2)).session(login("capitao")))
+                .andExpect(status().isOk());
+
+        alterarStatus(pausada, "EM_ANDAMENTO");
+        alterarStatus(pausada, "CONCLUIDA");
+        alterarStatus(emAndamento, "CONCLUIDA");
+
+        mvc.perform(get("/api/sprints/{id}/resultado", s1).session(login("capitao")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.naoConcluidas[?(@.atividadeId == %d)].desfecho".formatted(pausada))
+                        .value(hasItem("NAO_CONCLUIDA")))
+                .andExpect(jsonPath("$.naoConcluidas[?(@.atividadeId == %d)].estadoNoEncerramento".formatted(pausada))
+                        .value(hasItem("PAUSADA")))
+                .andExpect(jsonPath("$.naoConcluidas[?(@.atividadeId == %d)].estadoAtual".formatted(pausada))
+                        .value(hasItem("CONCLUIDA")))
+                .andExpect(jsonPath("$.naoConcluidas[?(@.atividadeId == %d)].estadoNoEncerramento".formatted(emAndamento))
+                        .value(hasItem("EM_ANDAMENTO")))
+                .andExpect(jsonPath("$.naoConcluidas[?(@.atividadeId == %d)].estadoAtual".formatted(emAndamento))
+                        .value(hasItem("CONCLUIDA")));
+
+        mvc.perform(get("/api/sprints/{id}", s1).session(login("capitao")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.passagens[?(@.atividadeId == %d)].desfecho".formatted(pausada))
+                        .value(hasItem("NAO_CONCLUIDA")))
+                .andExpect(jsonPath("$.passagens[?(@.atividadeId == %d)].estadoNoEncerramento".formatted(pausada))
+                        .value(hasItem("PAUSADA")))
+                .andExpect(jsonPath("$.passagens[?(@.atividadeId == %d)].estadoAtual".formatted(pausada))
+                        .value(hasItem("CONCLUIDA")));
+
+        mvc.perform(get("/api/atividades/{id}/historico", emAndamento).session(login("capitao")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.alocacoes[0].desfecho").value("NAO_CONCLUIDA"))
+                .andExpect(jsonPath("$.alocacoes[0].estadoNoEncerramento").value("EM_ANDAMENTO"))
+                .andExpect(jsonPath("$.alocacoes[0].destino.sprint.id").value((int) s2));
     }
 
     private long criarSprint(String nome, String inicio, String fim) throws Exception {

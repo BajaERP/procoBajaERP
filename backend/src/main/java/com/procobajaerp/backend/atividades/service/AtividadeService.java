@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.procobajaerp.backend.atividades.domain.AlocacaoSprint;
 import com.procobajaerp.backend.atividades.domain.Atividade;
+import com.procobajaerp.backend.atividades.domain.DesfechoAlocacao;
 import com.procobajaerp.backend.atividades.domain.EstadoAtividade;
 import com.procobajaerp.backend.atividades.domain.EstimativaFibonacci;
 import com.procobajaerp.backend.atividades.domain.HistoricoPlanejamentoAtividade;
@@ -27,6 +28,7 @@ import com.procobajaerp.backend.atividades.domain.PoliticaAtividades;
 import com.procobajaerp.backend.atividades.domain.PrioridadeAtividade;
 import com.procobajaerp.backend.atividades.domain.RequisitoAlocacaoPendente;
 import com.procobajaerp.backend.atividades.domain.Sprint;
+import com.procobajaerp.backend.atividades.domain.TipoDestinoAlocacao;
 import com.procobajaerp.backend.atividades.domain.TipoEntradaSprint;
 import com.procobajaerp.backend.atividades.domain.VisaoAtividades;
 import com.procobajaerp.backend.atividades.dto.AlertasAtividadeResumo;
@@ -39,6 +41,7 @@ import com.procobajaerp.backend.atividades.dto.AtividadeResumoResposta;
 import com.procobajaerp.backend.atividades.dto.CapacidadesAtividadeResposta;
 import com.procobajaerp.backend.atividades.dto.CapacidadesModuloResposta;
 import com.procobajaerp.backend.atividades.dto.CriarAtividadeRequisicao;
+import com.procobajaerp.backend.atividades.dto.DestinoPassagemResumo;
 import com.procobajaerp.backend.atividades.dto.EditarAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.HistoricoAtividadeResposta;
 import com.procobajaerp.backend.atividades.dto.HistoricoAtividadeResposta.ItemAlocacao;
@@ -198,20 +201,46 @@ public class AtividadeService {
                 .map(h -> new ItemPlanejamento(h.getId(), Resumo.de(h.getAlteradoPor()), h.getAlteradoEm(),
                         lerMapa(h.getDadosAnteriores()), lerMapa(h.getDadosNovos())))
                 .toList();
-        List<ItemAlocacao> passagens = alocacoes.listarPorAtividade(id).stream()
-                .map(al -> new ItemAlocacao(
-                        al.getId(),
-                        SprintResumo.de(al.getSprint()),
-                        al.getOrigem(),
-                        al.getTransferidaDaAlocacaoId(),
-                        al.getEntradaEm(),
-                        al.getSaidaEm(),
-                        al.getDesfecho(),
-                        al.getEstadoNoEncerramento(),
-                        al.isRetiradaAntesEncerramento(),
-                        Resumo.de(al.getTransferidaPor()),
-                        Resumo.de(al.getEncerradaPor()),
-                        al.getMotivoTransferencia()))
+        List<AlocacaoSprint> cadeia = alocacoes.listarPorAtividade(id);
+        Map<Long, AlocacaoSprint> porId = cadeia.stream()
+                .collect(Collectors.toMap(AlocacaoSprint::getId, Function.identity()));
+        Map<Long, AlocacaoSprint> filhaPorOrigemId = new LinkedHashMap<>();
+        for (AlocacaoSprint al : cadeia) {
+            if (al.getTransferidaDaAlocacaoId() != null) {
+                filhaPorOrigemId.putIfAbsent(al.getTransferidaDaAlocacaoId(), al);
+            }
+        }
+        List<ItemAlocacao> passagens = cadeia.stream()
+                .map(al -> {
+                    Resumo transferidaPor = MapeadoresAtividades.transferidaPorDaPassagem(al, porId);
+                    String motivoEntrada = MapeadoresAtividades.motivoEntradaDaPassagem(al, porId);
+                    String motivoRetirada = al.isRetiradaAntesEncerramento() ? al.getMotivoTransferencia() : null;
+                    String motivoCompat = motivoRetirada != null ? motivoRetirada : motivoEntrada;
+                    DestinoPassagemResumo destino = null;
+                    if (al.getSaidaEm() != null && al.getDesfecho() != DesfechoAlocacao.CONCLUIDA) {
+                        AlocacaoSprint filha = filhaPorOrigemId.get(al.getId());
+                        destino = filha == null
+                                ? new DestinoPassagemResumo(TipoDestinoAlocacao.BACKLOG, null)
+                                : new DestinoPassagemResumo(TipoDestinoAlocacao.SPRINT,
+                                        SprintResumo.de(filha.getSprint()));
+                    }
+                    return new ItemAlocacao(
+                            al.getId(),
+                            SprintResumo.de(al.getSprint()),
+                            al.getOrigem(),
+                            al.getTransferidaDaAlocacaoId(),
+                            al.getEntradaEm(),
+                            al.getSaidaEm(),
+                            al.getDesfecho(),
+                            al.getEstadoNoEncerramento(),
+                            al.isRetiradaAntesEncerramento(),
+                            transferidaPor,
+                            motivoEntrada,
+                            Resumo.de(al.getEncerradaPor()),
+                            motivoRetirada,
+                            motivoCompat,
+                            destino);
+                })
                 .toList();
         return new HistoricoAtividadeResposta(id, andamento, planejamento, passagens);
     }
