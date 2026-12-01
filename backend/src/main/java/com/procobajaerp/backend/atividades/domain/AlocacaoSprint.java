@@ -73,9 +73,18 @@ public class AlocacaoSprint {
     }
 
     public AlocacaoSprint(Atividade atividade, Sprint sprint, TipoEntradaSprint origem, OffsetDateTime entradaEm) {
+        this(atividade, sprint, origem, null, null, null, entradaEm);
+    }
+
+    public AlocacaoSprint(Atividade atividade, Sprint sprint, TipoEntradaSprint origem,
+            Long transferidaDaAlocacaoId, Usuario transferidaPor, String motivoTransferencia,
+            OffsetDateTime entradaEm) {
         this.atividade = atividade;
         this.sprint = sprint;
         this.origem = origem;
+        this.transferidaDaAlocacaoId = transferidaDaAlocacaoId;
+        this.transferidaPor = transferidaPor;
+        this.motivoTransferencia = motivoTransferencia;
         this.entradaEm = entradaEm;
         this.retiradaAntesEncerramento = false;
     }
@@ -98,11 +107,24 @@ public class AlocacaoSprint {
 
     /** Encerra a Alocação aberta por retirada antecipada ou arquivamento autorizado pelo Capitão/Gestor. */
     public void retirarAntesDoEncerramento(Usuario ator, String motivo, OffsetDateTime agora) {
+        retirarAntesDoEncerramento(ator, motivo, null, agora);
+    }
+
+    public void retirarAntesDoEncerramento(Usuario ator, String motivo, Usuario transferidaPor, OffsetDateTime agora) {
         this.saidaEm = agora;
         this.retiradaAntesEncerramento = true;
         this.encerradaPor = ator;
+        this.transferidaPor = transferidaPor;
         this.motivoTransferencia = motivo;
         this.estadoNoEncerramento = null;
+    }
+
+    /** Encerra a Alocação no fechamento da Sprint preservando o estado da Atividade nesse momento. */
+    public void encerrarNaSprint(EstadoAtividade estadoNoEncerramento, Usuario ator, OffsetDateTime agora) {
+        this.saidaEm = agora;
+        this.estadoNoEncerramento = estadoNoEncerramento;
+        this.retiradaAntesEncerramento = false;
+        this.encerradaPor = ator;
     }
 
     public Long getId() {

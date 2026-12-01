@@ -83,6 +83,11 @@ public class Sprint {
         this.iniciadaEm = agora;
     }
 
+    public void encerrar(Usuario ator, OffsetDateTime agora) {
+        this.encerradaPor = ator;
+        this.encerradaEm = agora.isBefore(iniciadaEm) ? iniciadaEm : agora;
+    }
+
     public LocalDate dataInicioAlertaPoucoProgresso() {
         long diasInclusivos = ChronoUnit.DAYS.between(inicio, fim) + 1;
         return inicio.plusDays(diasInclusivos / 2);
