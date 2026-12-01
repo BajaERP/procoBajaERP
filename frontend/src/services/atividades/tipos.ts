@@ -104,6 +104,8 @@ export interface PassagemAlocacao {
 	autorNome: string | null
 	em: string
 	resultado: ResultadoAlocacao | null
+	/** Destino persistido no encerramento desta Alocação. */
+	destino?: DestinoPendencia | null
 }
 
 export type ContextoRegistroAndamento =
