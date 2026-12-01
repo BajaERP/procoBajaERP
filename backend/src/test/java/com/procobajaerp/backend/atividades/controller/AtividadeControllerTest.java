@@ -11,7 +11,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -443,6 +449,133 @@ class AtividadeControllerTest extends TesteDeIntegracao {
 
         mvc.perform(get("/api/atividades").session(sessaoPendente))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void opcoesFiltraSprintsSelecionaveisConformeEscopoDoPerfil() throws Exception {
+        long sprintVazia = criarSprintNoBanco("Sprint Vazia", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 15));
+        long sprintFreios = criarSprintNoBanco("Sprint Freios", LocalDate.of(2026, 12, 16), LocalDate.of(2026, 12, 30));
+        long sprintInativa = criarSprintNoBanco("Sprint Inativa", LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 15));
+
+        long atvFreios = criarAtividadeViaApi("capitao", """
+                {"titulo":"Sangrar freio","estimativaFibonacci":3,"prazo":"2026-12-20","subsistemaIds":[%d]}
+                """.formatted(freios));
+        long atvInativa = criarAtividadeViaApi("capitao", """
+                {"titulo":"Motor inativo","estimativaFibonacci":5,"prazo":"2027-01-05","subsistemaIds":[%d]}
+                """.formatted(motorInativo));
+        alocarNoBanco(atvFreios, sprintFreios);
+        alocarNoBanco(atvInativa, sprintInativa);
+
+        mvc.perform(get("/api/atividades/opcoes").session(login("capitao")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sprintsSelecionaveis[*].id",
+                        containsInAnyOrder((int) sprintVazia, (int) sprintFreios, (int) sprintInativa)));
+
+        mvc.perform(get("/api/atividades/opcoes").session(login("gestor")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sprintsSelecionaveis[*].id",
+                        containsInAnyOrder((int) sprintVazia, (int) sprintFreios, (int) sprintInativa)));
+
+        mvc.perform(get("/api/atividades/opcoes").session(login("orientador")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sprintsSelecionaveis[*].id", containsInAnyOrder((int) sprintFreios)));
+
+        mvc.perform(get("/api/atividades/opcoes").session(login("liderfreios")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sprintsSelecionaveis[*].id", containsInAnyOrder((int) sprintFreios)));
+
+        mvc.perform(get("/api/atividades/opcoes").session(login("membro-chassi")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sprintsSelecionaveis", hasSize(0)));
+    }
+
+    @Test
+    void edicoesConcorrentesSerializamEstadoEHistoricoDePlanejamento() throws Exception {
+        long id = criarAtividadeViaApi("capitao", """
+                {
+                  "titulo":"Título inicial",
+                  "prioridade":"MEDIA",
+                  "estimativaFibonacci":5,
+                  "prazo":"2026-12-10",
+                  "subsistemaIds":[%d],
+                  "responsavelIds":[%d]
+                }
+                """.formatted(chassi, membroChassi));
+
+        MockHttpSession sessaoCapitao = login("capitao");
+        MockHttpSession sessaoGestor = login("gestor");
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch pronto = new CountDownLatch(2);
+        CountDownLatch largada = new CountDownLatch(1);
+        List<Integer> statusCodes = Collections.synchronizedList(new ArrayList<>());
+
+        try {
+            Future<?> f1 = pool.submit(() -> {
+                pronto.countDown();
+                largada.await();
+                int code = mvc.perform(json(put("/api/atividades/{id}", id), """
+                        {
+                          "titulo":"Revisão A",
+                          "prioridade":"ALTA",
+                          "estimativaFibonacci":5,
+                          "prazo":"2026-12-10",
+                          "subsistemaIds":[%d],
+                          "responsavelIds":[%d]
+                        }
+                        """.formatted(chassi, membroChassi)).session(sessaoCapitao))
+                        .andReturn().getResponse().getStatus();
+                statusCodes.add(code);
+                return null;
+            });
+            Future<?> f2 = pool.submit(() -> {
+                pronto.countDown();
+                largada.await();
+                int code = mvc.perform(json(put("/api/atividades/{id}", id), """
+                        {
+                          "titulo":"Revisão B",
+                          "prioridade":"URGENTE",
+                          "estimativaFibonacci":5,
+                          "prazo":"2026-12-10",
+                          "subsistemaIds":[%d],
+                          "responsavelIds":[%d]
+                        }
+                        """.formatted(chassi, membroChassi)).session(sessaoGestor))
+                        .andReturn().getResponse().getStatus();
+                statusCodes.add(code);
+                return null;
+            });
+
+            pronto.await();
+            largada.countDown();
+            f1.get();
+            f2.get();
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(statusCodes).containsExactly(200, 200);
+
+        String detalhe = mvc.perform(get("/api/atividades/{id}", id).session(login("capitao")))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String tituloFinal = JsonPath.read(detalhe, "$.titulo");
+        String prioridadeFinal = JsonPath.read(detalhe, "$.prioridade");
+
+        String historico = mvc.perform(get("/api/atividades/{id}/historico", id).session(login("capitao")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.planejamento", hasSize(2)))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(JsonPath.<String>read(historico, "$.planejamento[0].dadosNovos.titulo")).isEqualTo(tituloFinal);
+        assertThat(JsonPath.<String>read(historico, "$.planejamento[0].dadosNovos.prioridade")).isEqualTo(prioridadeFinal);
+        assertThat(JsonPath.<String>read(historico, "$.planejamento[0].dadosAnteriores.titulo"))
+                .isEqualTo(JsonPath.<String>read(historico, "$.planejamento[1].dadosNovos.titulo"));
+        assertThat(JsonPath.<String>read(historico, "$.planejamento[0].dadosAnteriores.prioridade"))
+                .isEqualTo(JsonPath.<String>read(historico, "$.planejamento[1].dadosNovos.prioridade"));
+        assertThat(JsonPath.<String>read(historico, "$.planejamento[1].dadosAnteriores.titulo"))
+                .isEqualTo("Título inicial");
+        assertThat(JsonPath.<String>read(historico, "$.planejamento[1].dadosAnteriores.prioridade"))
+                .isEqualTo("MEDIA");
     }
 
     private long criarAtividadeViaApi(String apelido, String body) throws Exception {

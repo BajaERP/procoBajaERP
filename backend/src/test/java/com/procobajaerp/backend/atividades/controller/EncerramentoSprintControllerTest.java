@@ -466,6 +466,14 @@ class EncerramentoSprintControllerTest extends TesteDeIntegracao {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.resumo.totalPassagens").value(1))
                 .andExpect(jsonPath("$.naoConcluidas[*].atividadeId", containsInAnyOrder((int) atvFreios)));
+
+        long sprintVazia = criarSprint("Sprint Sem Passagens", "2026-12-16", "2026-12-30");
+        mvc.perform(get("/api/sprints/{id}/resultado", sprintVazia).session(login("orientador")))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/sprints/{id}/resultado", sprintVazia).session(login("membro-freios")))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/sprints/{id}/resultado", sprintVazia).session(login("capitao")))
+                .andExpect(status().isOk());
     }
 
     private long criarSprint(String nome, String inicio, String fim) throws Exception {
