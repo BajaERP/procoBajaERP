@@ -1,5 +1,6 @@
 package com.procobajaerp.backend.atividades.service;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -26,15 +27,17 @@ import com.procobajaerp.backend.atividades.domain.HistoricoStatusAtividade;
 import com.procobajaerp.backend.atividades.domain.PoliticaAtividades;
 import com.procobajaerp.backend.atividades.domain.PrioridadeAtividade;
 import com.procobajaerp.backend.atividades.domain.RequisitoAlocacaoPendente;
+import com.procobajaerp.backend.atividades.domain.SituacaoSprint;
 import com.procobajaerp.backend.atividades.domain.Sprint;
+import com.procobajaerp.backend.atividades.domain.TipoAlertaAtividade;
 import com.procobajaerp.backend.atividades.domain.TipoEntradaSprint;
 import com.procobajaerp.backend.atividades.domain.VisaoAtividades;
-import com.procobajaerp.backend.atividades.dto.AlertasAtividadeResumo;
 import com.procobajaerp.backend.atividades.dto.AlocacaoAtualResumo;
 import com.procobajaerp.backend.atividades.dto.AlterarStatusAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.ArquivarAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.ArquivamentoResumo;
 import com.procobajaerp.backend.atividades.dto.AtividadeDetalheResposta;
+import com.procobajaerp.backend.atividades.dto.AtividadeQuadroItem;
 import com.procobajaerp.backend.atividades.dto.AtividadeResumoResposta;
 import com.procobajaerp.backend.atividades.dto.CapacidadesAtividadeResposta;
 import com.procobajaerp.backend.atividades.dto.CapacidadesModuloResposta;
@@ -46,6 +49,7 @@ import com.procobajaerp.backend.atividades.dto.HistoricoAtividadeResposta.ItemAl
 import com.procobajaerp.backend.atividades.dto.HistoricoAtividadeResposta.ItemAndamento;
 import com.procobajaerp.backend.atividades.dto.HistoricoAtividadeResposta.ItemPlanejamento;
 import com.procobajaerp.backend.atividades.dto.OpcoesAtividadesResposta;
+import com.procobajaerp.backend.atividades.dto.QuadroAtividadesResposta;
 import com.procobajaerp.backend.atividades.dto.ReabrirAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.ResponsavelResumo;
 import com.procobajaerp.backend.atividades.dto.SprintResumo;
@@ -62,6 +66,7 @@ import com.procobajaerp.backend.equipe.domain.Visibilidade;
 import com.procobajaerp.backend.equipe.dto.Resumo;
 import com.procobajaerp.backend.equipe.service.CatalogoEquipeService;
 import com.procobajaerp.backend.shared.AcessoNegadoException;
+import com.procobajaerp.backend.shared.CalendarioConfig;
 import com.procobajaerp.backend.shared.ConflitoException;
 import com.procobajaerp.backend.shared.NaoEncontradoException;
 import com.procobajaerp.backend.shared.RegraDeNegocioException;
@@ -88,11 +93,13 @@ public class AtividadeService {
     private final HistoricoPlanejamentoAtividadeRepository historicoPlanejamento;
     private final CatalogoEquipeService equipe;
     private final JsonMapper json;
+    private final Clock relogio;
+    private final SprintService sprintService;
 
     public AtividadeService(AtividadeRepository atividades, AlocacaoSprintRepository alocacoes,
             SprintRepository sprints, HistoricoStatusAtividadeRepository historicoStatus,
             HistoricoPlanejamentoAtividadeRepository historicoPlanejamento, CatalogoEquipeService equipe,
-            JsonMapper json) {
+            JsonMapper json, Clock relogio, SprintService sprintService) {
         this.atividades = atividades;
         this.alocacoes = alocacoes;
         this.sprints = sprints;
@@ -100,6 +107,8 @@ public class AtividadeService {
         this.historicoPlanejamento = historicoPlanejamento;
         this.equipe = equipe;
         this.json = json;
+        this.relogio = relogio;
+        this.sprintService = sprintService;
     }
 
     @Transactional(readOnly = true)
@@ -137,7 +146,8 @@ public class AtividadeService {
     @Transactional(readOnly = true)
     public List<AtividadeResumoResposta> listar(Long atorId, VisaoAtividades visao, Long sprintId,
             Long subsistemaId, Long responsavelId, Boolean apenasMinhas, EstadoAtividade status,
-            PrioridadeAtividade prioridade, String busca, boolean incluirArquivadas, boolean apenasArquivadas) {
+            PrioridadeAtividade prioridade, String busca, boolean incluirArquivadas, boolean apenasArquivadas,
+            TipoAlertaAtividade alerta) {
         if (status != null && !status.ehEstadoDeTrabalho()) {
             throw new RegraDeNegocioException(
                     "NAO_CONCLUIDA representa apenas o resultado histórico em Sprints encerradas, não um estado de trabalho.");
@@ -161,6 +171,7 @@ public class AtividadeService {
             return List.of();
         }
 
+        LocalDate hoje = CalendarioConfig.hoje(relogio);
         List<Long> ids = visiveis.stream().map(Atividade::getId).toList();
         Map<Long, List<AlocacaoSprint>> passagensPorAtividade = alocacoes.listarPorAtividades(ids).stream()
                 .collect(Collectors.groupingBy(al -> al.getAtividade().getId()));
@@ -169,15 +180,114 @@ public class AtividadeService {
                 .sorted(ORDEM_ATIVIDADES)
                 .filter(a -> atendeFiltroAlocacao(
                         passagensPorAtividade.getOrDefault(a.getId(), List.of()), visaoEfetiva, sprintId))
-                .map(a -> resumo(ator, a, passagensPorAtividade.getOrDefault(a.getId(), List.of())))
+                .map(a -> resumo(ator, a, passagensPorAtividade.getOrDefault(a.getId(), List.of()), hoje))
+                .filter(r -> alerta == null || r.alertas().possui(alerta))
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public List<AtividadeResumoResposta> listarBacklog(Long atorId, Long subsistemaId, Long responsavelId,
-            Boolean apenasMinhas, EstadoAtividade status, PrioridadeAtividade prioridade, String busca) {
+            Boolean apenasMinhas, EstadoAtividade status, PrioridadeAtividade prioridade, String busca,
+            TipoAlertaAtividade alerta) {
         return listar(atorId, VisaoAtividades.BACKLOG, null, subsistemaId, responsavelId, apenasMinhas, status,
-                prioridade, busca, false, false);
+                prioridade, busca, false, false, alerta);
+    }
+
+    /**
+     * Quadro Kanban de uma Sprint (por padrão, a que está em andamento). Em Sprint aberta, mostra as Alocações
+     * abertas; em Sprint encerrada, mostra todas as passagens com o desfecho registrado. Os cartões ficam na
+     * coluna do estado de trabalho atual.
+     */
+    @Transactional(readOnly = true)
+    public QuadroAtividadesResposta quadro(Long atorId, Long sprintId, Long subsistemaId, Long responsavelId,
+            Boolean apenasMinhas, PrioridadeAtividade prioridade, TipoAlertaAtividade alerta, String busca) {
+        Usuario ator = equipe.buscarUsuarioCompleto(atorId);
+        CapacidadesModuloResposta capacidadesModulo = new CapacidadesModuloResposta(
+                PoliticaAtividades.podeCriarAtividade(ator),
+                PoliticaAtividades.podeCriarAtividadeCompartilhada(ator),
+                PoliticaAtividades.podeGerenciarSprints(ator));
+        List<SprintResumo> selecionaveis = sprintsSelecionaveis(ator);
+
+        Sprint sprint;
+        if (sprintId != null) {
+            sprint = sprints.buscarCompleta(sprintId)
+                    .orElseThrow(() -> new NaoEncontradoException("Sprint não encontrada."));
+        } else {
+            sprint = sprints.findFirstByIniciadaEmIsNotNullAndEncerradaEmIsNull()
+                    .flatMap(s -> sprints.buscarCompleta(s.getId()))
+                    .orElse(null);
+        }
+        if (sprint == null) {
+            return QuadroAtividadesResposta.semSprint(selecionaveis, capacidadesModulo);
+        }
+
+        List<AlocacaoSprint> passagensVisiveis = alocacoes.listarCompletasPorSprint(sprint.getId()).stream()
+                .filter(al -> PoliticaAtividades.podeVer(ator, al.getAtividade()))
+                .toList();
+        // Mesma regra de GET /api/sprints/{id}: fora da gestão, Sprint sem nada visível não é exposta.
+        if (!PoliticaAtividades.podeGerenciarSprints(ator) && passagensVisiveis.isEmpty()) {
+            if (sprintId != null) {
+                throw new NaoEncontradoException("Sprint não encontrada.");
+            }
+            return QuadroAtividadesResposta.semSprint(selecionaveis, capacidadesModulo);
+        }
+
+        boolean encerrada = sprint.getSituacao() == SituacaoSprint.ENCERRADA;
+        Map<Long, AlocacaoSprint> passagemPorAtividade = new LinkedHashMap<>();
+        Map<Long, Atividade> atividadesVisiveis = new LinkedHashMap<>();
+        for (AlocacaoSprint passagem : passagensVisiveis) {
+            Atividade atv = passagem.getAtividade();
+            atividadesVisiveis.putIfAbsent(atv.getId(), atv);
+            if (!encerrada && !passagem.isAberta()) {
+                continue;
+            }
+            // Se a Atividade passou mais de uma vez pela mesma Sprint, vale a passagem mais recente.
+            passagemPorAtividade.merge(atv.getId(), passagem, (atual, outra) ->
+                    outra.getEntradaEm().isAfter(atual.getEntradaEm())
+                            || (outra.getEntradaEm().equals(atual.getEntradaEm())
+                                    && outra.getId() > atual.getId())
+                            ? outra
+                            : atual);
+        }
+
+        String termo = busca == null || busca.isBlank() ? null : busca.strip().toLowerCase(Locale.ROOT);
+        List<Atividade> candidatas = atividadesVisiveis.values().stream()
+                .filter(a -> !a.isArquivada())
+                .filter(a -> subsistemaId == null || a.envolveSubsistema(subsistemaId))
+                .filter(a -> responsavelId == null || a.temResponsavel(responsavelId))
+                .filter(a -> !Boolean.TRUE.equals(apenasMinhas) || a.temResponsavel(ator.getId()))
+                .filter(a -> prioridade == null || a.getPrioridade() == prioridade)
+                .filter(a -> termo == null || contemTermo(a, termo))
+                .sorted(ORDEM_ATIVIDADES)
+                .toList();
+
+        Map<Long, List<AlocacaoSprint>> todasAsPassagens = candidatas.isEmpty()
+                ? Map.of()
+                : alocacoes.listarPorAtividades(candidatas.stream().map(Atividade::getId).toList()).stream()
+                        .collect(Collectors.groupingBy(al -> al.getAtividade().getId()));
+        LocalDate hoje = CalendarioConfig.hoje(relogio);
+        Set<Long> atividadesElegiveis = candidatas.stream()
+                .filter(a -> alerta == null || AlertasAtividades
+                        .daAtividade(a, todasAsPassagens.getOrDefault(a.getId(), List.of()), hoje)
+                        .possui(alerta))
+                .map(Atividade::getId)
+                .collect(Collectors.toSet());
+
+        List<AtividadeQuadroItem> itens = candidatas.stream()
+                .filter(a -> atividadesElegiveis.contains(a.getId()) && passagemPorAtividade.containsKey(a.getId()))
+                .map(a -> itemQuadro(ator, a, passagemPorAtividade.get(a.getId()),
+                        todasAsPassagens.getOrDefault(a.getId(), List.of()), hoje))
+                .toList();
+        List<AlocacaoSprint> passagensContabilizadas = passagensVisiveis.stream()
+                .filter(p -> atividadesElegiveis.contains(p.getAtividade().getId()))
+                .toList();
+
+        return new QuadroAtividadesResposta(
+                sprintService.resumoParaQuadro(ator, sprint, passagensVisiveis),
+                selecionaveis,
+                capacidadesModulo,
+                QuadroAtividadesResposta.ResumoQuadro.de(itens, passagensContabilizadas),
+                QuadroAtividadesResposta.ColunasQuadro.de(itens));
     }
 
     @Transactional(readOnly = true)
@@ -554,7 +664,8 @@ public class AtividadeService {
         }
     }
 
-    private static AtividadeResumoResposta resumo(Usuario ator, Atividade atividade, List<AlocacaoSprint> passagens) {
+    private static AtividadeResumoResposta resumo(Usuario ator, Atividade atividade, List<AlocacaoSprint> passagens,
+            LocalDate hoje) {
         AlocacaoSprint aberta = alocacaoAberta(passagens);
         int transferencias = contarTransferencias(passagens);
         return new AtividadeResumoResposta(
@@ -570,13 +681,13 @@ public class AtividadeService {
                 AlocacaoAtualResumo.de(aberta),
                 transferencias,
                 atividade.isArquivada(),
-                AlertasAtividadeResumo.NENHUM,
+                AlertasAtividades.daAtividade(atividade, passagens, hoje),
                 capacidades(ator, atividade, aberta != null),
                 atividade.getCriadaEm(),
                 atividade.getAtualizadaEm());
     }
 
-    private static AtividadeDetalheResposta detalhe(Usuario ator, Atividade atividade, List<AlocacaoSprint> passagens) {
+    private AtividadeDetalheResposta detalhe(Usuario ator, Atividade atividade, List<AlocacaoSprint> passagens) {
         AlocacaoSprint aberta = alocacaoAberta(passagens);
         int transferencias = contarTransferencias(passagens);
         return new AtividadeDetalheResposta(
@@ -593,7 +704,7 @@ public class AtividadeService {
                 AlocacaoAtualResumo.de(aberta),
                 transferencias,
                 ArquivamentoResumo.de(atividade),
-                AlertasAtividadeResumo.NENHUM,
+                AlertasAtividades.daAtividade(atividade, passagens, CalendarioConfig.hoje(relogio)),
                 capacidades(ator, atividade, aberta != null),
                 Resumo.de(atividade.getCriadaPor()),
                 atividade.getCriadaEm(),
@@ -623,6 +734,25 @@ public class AtividadeService {
                 podeAlocar,
                 pendentes,
                 podeRetirar);
+    }
+
+    private static AtividadeQuadroItem itemQuadro(Usuario ator, Atividade atividade, AlocacaoSprint passagemNaSprint,
+            List<AlocacaoSprint> passagens, LocalDate hoje) {
+        return new AtividadeQuadroItem(
+                atividade.getId(),
+                atividade.getTitulo(),
+                atividade.getStatus(),
+                atividade.getPrioridade(),
+                atividade.getEstimativaFibonacci(),
+                atividade.getPrazo(),
+                atividade.isCompartilhada(),
+                MapeadoresAtividades.subsistemasOrdenados(atividade),
+                MapeadoresAtividades.responsaveisOrdenados(atividade),
+                passagemNaSprint.getOrigem(),
+                contarTransferencias(passagens),
+                passagemNaSprint.getDesfecho(),
+                AlertasAtividades.daAtividade(atividade, passagens, hoje),
+                capacidades(ator, atividade, alocacaoAberta(passagens) != null));
     }
 
     private static AlocacaoSprint alocacaoAberta(List<AlocacaoSprint> passagens) {

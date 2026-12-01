@@ -1,5 +1,6 @@
 package com.procobajaerp.backend.atividades.service;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -66,6 +67,7 @@ import com.procobajaerp.backend.equipe.domain.Usuario;
 import com.procobajaerp.backend.equipe.dto.Resumo;
 import com.procobajaerp.backend.equipe.service.CatalogoEquipeService;
 import com.procobajaerp.backend.shared.AcessoNegadoException;
+import com.procobajaerp.backend.shared.CalendarioConfig;
 import com.procobajaerp.backend.shared.ConflitoException;
 import com.procobajaerp.backend.shared.NaoEncontradoException;
 import com.procobajaerp.backend.shared.RegraDeNegocioException;
@@ -84,11 +86,12 @@ public class SprintService {
     private final HistoricoPlanejamentoAtividadeRepository historicoPlanejamento;
     private final CatalogoEquipeService equipe;
     private final JsonMapper json;
+    private final Clock relogio;
 
     public SprintService(SprintRepository sprints, AtividadeRepository atividades,
             AlocacaoSprintRepository alocacoes, HistoricoStatusAtividadeRepository historicoStatus,
             HistoricoPlanejamentoAtividadeRepository historicoPlanejamento, CatalogoEquipeService equipe,
-            JsonMapper json) {
+            JsonMapper json, Clock relogio) {
         this.sprints = sprints;
         this.atividades = atividades;
         this.alocacoes = alocacoes;
@@ -96,6 +99,7 @@ public class SprintService {
         this.historicoPlanejamento = historicoPlanejamento;
         this.equipe = equipe;
         this.json = json;
+        this.relogio = relogio;
     }
 
     @Transactional(readOnly = true)
@@ -164,6 +168,9 @@ public class SprintService {
         List<AlocacaoSprint> passagensVisiveis = alocacoes.listarCompletasPorSprint(id).stream()
                 .filter(al -> PoliticaAtividades.podeVer(ator, al.getAtividade()))
                 .toList();
+        if (!PoliticaAtividades.podeGerenciarSprints(ator) && passagensVisiveis.isEmpty()) {
+            throw new NaoEncontradoException("Sprint não encontrada.");
+        }
         return montarResultado(sprint, passagensVisiveis);
     }
 
@@ -758,7 +765,15 @@ public class SprintService {
                 Map.of("requisitosFaltantes", List.copyOf(faltantes), "erros", erros));
     }
 
-    private static SprintResumoDetalhadoResposta resumoDetalhado(Usuario ator, Sprint sprint,
+    /** Resumo da Sprint exibida no Quadro; {@code passagensVisiveis} já vêm filtradas ao escopo do ator. */
+    @Transactional(readOnly = true)
+    public SprintResumoDetalhadoResposta resumoParaQuadro(Usuario ator, Sprint sprint,
+            List<AlocacaoSprint> passagensVisiveis) {
+        Sprint emAndamento = sprints.findFirstByIniciadaEmIsNotNullAndEncerradaEmIsNull().orElse(null);
+        return resumoDetalhado(ator, sprint, passagensVisiveis, emAndamento);
+    }
+
+    private SprintResumoDetalhadoResposta resumoDetalhado(Usuario ator, Sprint sprint,
             List<AlocacaoSprint> passagensVisiveis, Sprint emAndamento) {
         return new SprintResumoDetalhadoResposta(
                 sprint.getId(),
@@ -793,13 +808,8 @@ public class SprintService {
         return new ResumoPassagensSprint(passagens.size(), emAberto, concluidas, naoConcluidas, retiradas);
     }
 
-    /**
-     * Placeholders provisórios ({@code false}) para {@code segundaMetadeAtingida} e {@code dataFinalAtingida}
-     * até a implementação da issue {@code #157} ({@code [M02-06]}), que aplicará a comparação de datas no fuso
-     * {@code America/Sao_Paulo}.
-     */
-    private static AlertasSprintResumo alertas(Sprint sprint) {
-        return new AlertasSprintResumo(sprint.dataInicioAlertaPoucoProgresso(), false, false);
+    private AlertasSprintResumo alertas(Sprint sprint) {
+        return AlertasAtividades.daSprint(sprint, CalendarioConfig.hoje(relogio));
     }
 
     private static CapacidadesSprintResposta capacidades(Usuario ator, Sprint sprint, Sprint emAndamento) {
