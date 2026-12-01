@@ -9,8 +9,12 @@ import java.util.Map;
 
 import com.procobajaerp.backend.atividades.domain.AlocacaoSprint;
 import com.procobajaerp.backend.atividades.domain.Atividade;
+import com.procobajaerp.backend.atividades.domain.DesfechoAlocacao;
+import com.procobajaerp.backend.atividades.domain.TipoDestinoAlocacao;
 import com.procobajaerp.backend.atividades.domain.Sprint;
 import com.procobajaerp.backend.atividades.domain.TipoEntradaSprint;
+import com.procobajaerp.backend.atividades.dto.DestinoPassagemResumo;
+import com.procobajaerp.backend.atividades.dto.SprintResumo;
 import com.procobajaerp.backend.atividades.dto.ResponsavelResumo;
 import com.procobajaerp.backend.atividades.dto.SubsistemaAtividadeResumo;
 import com.procobajaerp.backend.equipe.domain.Subsistema;
@@ -70,6 +74,22 @@ final class MapeadoresAtividades {
 
     static String normalizarTexto(String texto) {
         return texto == null || texto.isBlank() ? null : texto.strip();
+    }
+
+    static DestinoPassagemResumo destinoDaPassagem(AlocacaoSprint passagem, AlocacaoSprint seguinte) {
+        if (seguinte != null) {
+            return new DestinoPassagemResumo(TipoDestinoAlocacao.SPRINT, SprintResumo.de(seguinte.getSprint()));
+        }
+        if (passagem.getSaidaEm() == null || passagem.getDesfecho() == DesfechoAlocacao.CONCLUIDA) {
+            return null;
+        }
+        // O arquivamento fecha a alocação no mesmo instante em que arquiva a Atividade.
+        if (passagem.isRetiradaAntesEncerramento()
+                && passagem.getAtividade().getArquivadaEm() != null
+                && passagem.getSaidaEm().isEqual(passagem.getAtividade().getArquivadaEm())) {
+            return null;
+        }
+        return new DestinoPassagemResumo(TipoDestinoAlocacao.BACKLOG, null);
     }
 
     static Resumo transferidaPorDaPassagem(AlocacaoSprint passagem, Map<Long, AlocacaoSprint> porId) {

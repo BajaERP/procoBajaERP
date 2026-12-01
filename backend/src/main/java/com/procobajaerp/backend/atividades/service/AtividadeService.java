@@ -20,7 +20,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.procobajaerp.backend.atividades.domain.AlocacaoSprint;
 import com.procobajaerp.backend.atividades.domain.Atividade;
-import com.procobajaerp.backend.atividades.domain.DesfechoAlocacao;
 import com.procobajaerp.backend.atividades.domain.EstadoAtividade;
 import com.procobajaerp.backend.atividades.domain.EstimativaFibonacci;
 import com.procobajaerp.backend.atividades.domain.HistoricoPlanejamentoAtividade;
@@ -31,7 +30,6 @@ import com.procobajaerp.backend.atividades.domain.RequisitoAlocacaoPendente;
 import com.procobajaerp.backend.atividades.domain.SituacaoSprint;
 import com.procobajaerp.backend.atividades.domain.Sprint;
 import com.procobajaerp.backend.atividades.domain.TipoAlertaAtividade;
-import com.procobajaerp.backend.atividades.domain.TipoDestinoAlocacao;
 import com.procobajaerp.backend.atividades.domain.TipoEntradaSprint;
 import com.procobajaerp.backend.atividades.domain.VisaoAtividades;
 import com.procobajaerp.backend.atividades.dto.AlocacaoAtualResumo;
@@ -326,14 +324,8 @@ public class AtividadeService {
                     String motivoEntrada = MapeadoresAtividades.motivoEntradaDaPassagem(al, porId);
                     String motivoRetirada = al.isRetiradaAntesEncerramento() ? al.getMotivoTransferencia() : null;
                     String motivoCompat = motivoRetirada != null ? motivoRetirada : motivoEntrada;
-                    DestinoPassagemResumo destino = null;
-                    if (al.getSaidaEm() != null && al.getDesfecho() != DesfechoAlocacao.CONCLUIDA) {
-                        AlocacaoSprint filha = filhaPorOrigemId.get(al.getId());
-                        destino = filha == null
-                                ? new DestinoPassagemResumo(TipoDestinoAlocacao.BACKLOG, null)
-                                : new DestinoPassagemResumo(TipoDestinoAlocacao.SPRINT,
-                                        SprintResumo.de(filha.getSprint()));
-                    }
+                    DestinoPassagemResumo destino = MapeadoresAtividades.destinoDaPassagem(
+                            al, filhaPorOrigemId.get(al.getId()));
                     return new ItemAlocacao(
                             al.getId(),
                             SprintResumo.de(al.getSprint()),

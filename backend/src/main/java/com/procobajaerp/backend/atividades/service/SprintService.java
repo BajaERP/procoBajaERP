@@ -688,14 +688,14 @@ public class SprintService {
                         passagem.getTransferidaDaAlocacaoId(), sprintOrigem, transferidaPor, motivoEntrada,
                         desfecho, passagem.getEstadoNoEncerramento(), atividade.getStatus(), false,
                         atividade.getPrazo(), passagem.getEntradaEm(), passagem.getSaidaEm(),
-                        resolverDestino(destinoPorOrigemId.get(passagem.getId()))));
+                        MapeadoresAtividades.destinoDaPassagem(passagem, destinoPorOrigemId.get(passagem.getId()))));
                 case RETIRADA -> retiradas.add(new ItemResultadoRetirada(
                         passagem.getId(), atividade.getId(), atividade.getTitulo(), passagem.getOrigem(),
                         passagem.getTransferidaDaAlocacaoId(), sprintOrigem, transferidaPor, motivoEntrada,
                         desfecho, passagem.getEstadoNoEncerramento(), atividade.getStatus(), false,
                         atividade.getPrazo(), passagem.getEntradaEm(), passagem.getSaidaEm(),
                         Resumo.de(passagem.getEncerradaPor()), passagem.getMotivoTransferencia(),
-                        resolverDestino(destinoPorOrigemId.get(passagem.getId()))));
+                        MapeadoresAtividades.destinoDaPassagem(passagem, destinoPorOrigemId.get(passagem.getId()))));
                 case ALOCADA -> emAberto.add(new ItemResultadoPassagem(
                         passagem.getId(), atividade.getId(), atividade.getTitulo(), passagem.getOrigem(),
                         passagem.getTransferidaDaAlocacaoId(), sprintOrigem, transferidaPor, motivoEntrada,
@@ -713,12 +713,6 @@ public class SprintService {
                         passagensVisiveis.size(), concluidas.size(), naoConcluidas.size(),
                         retiradas.size(), emAberto.size()),
                 concluidas, naoConcluidas, retiradas, emAberto);
-    }
-
-    private static DestinoPassagemResumo resolverDestino(AlocacaoSprint filha) {
-        return filha == null
-                ? new DestinoPassagemResumo(TipoDestinoAlocacao.BACKLOG, null)
-                : new DestinoPassagemResumo(TipoDestinoAlocacao.SPRINT, SprintResumo.de(filha.getSprint()));
     }
 
     private Usuario exigirGestaoDeSprints(Long atorId) {
