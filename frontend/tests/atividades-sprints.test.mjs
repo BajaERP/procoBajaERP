@@ -134,6 +134,11 @@ function instalarJanela() {
 		},
 		clearTimeout() {},
 		requestAnimationFrame: (callback) => callback(),
+		// As páginas ouvem os eventos do modo demonstrativo (indicações, quadro,
+		// sprints). No render estático não há desmontagem, então o par de
+		// operações basta para a assinatura e a limpeza rodarem como no navegador.
+		addEventListener() {},
+		removeEventListener() {},
 	}
 }
 
