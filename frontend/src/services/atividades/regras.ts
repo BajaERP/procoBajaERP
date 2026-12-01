@@ -3,19 +3,25 @@ import { dataIsoValida } from './datas.ts'
 import {
 	ESTIMATIVAS,
 	PRIORIDADES,
+	ROTULOS_SITUACAO_SPRINT,
 	type Atividade,
 	type AtorBacklog,
 	type CapacidadesAtividade,
 	type CapacidadesBacklog,
 	type CapacidadesBacklogAtividade,
 	type CapacidadesQuadro,
+	type CapacidadesSprints,
 	type ErrosAtividade,
+	type ErrosPeriodoSprint,
 	type EstadoAtividade,
 	type FiltrosBacklog,
 	type FiltrosQuadro,
+	type ImpedimentoAlocacao,
 	type NovaAtividade,
 	type OpcaoPessoa,
 	type AtividadeNoQuadro,
+	type SituacaoSprint,
+	type Sprint,
 } from './tipos.ts'
 
 export const TITULO_MAXIMO = 180
@@ -258,6 +264,11 @@ export function validarAtividade(
 		!dataIsoValida(dados.prazo)
 	)
 		erros.prazo = 'Informe uma data válida.'
+	if (
+		dados.prioridade != null &&
+		!PRIORIDADES.includes(dados.prioridade as never)
+	)
+		erros.prioridade = 'Use uma prioridade válida.'
 
 	if (
 		dados.estimativa !== null &&
@@ -265,13 +276,6 @@ export function validarAtividade(
 		!ESTIMATIVAS.includes(dados.estimativa)
 	)
 		erros.estimativa = 'Use 1, 2, 3, 5, 8, 13 ou 21.'
-
-	if (
-		dados.prioridade !== null &&
-		dados.prioridade !== undefined &&
-		!PRIORIDADES.includes(dados.prioridade)
-	)
-		erros.prioridade = 'Use uma prioridade válida.'
 
 	return erros
 }
@@ -404,4 +408,150 @@ export function podeArquivarAtividade(
 	atividade: Atividade,
 ): boolean {
 	return podeEditarAtividade(ator, atividade)
+}
+
+/** Duração sugerida de uma Sprint em dias inclusivos: fim = início + 14. */
+export const DURACAO_SUGERIDA_DIAS = 15
+
+export const NOME_SPRINT_MAXIMO = 80
+
+export const CAPACIDADES_SPRINTS_NENHUMA: CapacidadesSprints = {
+	consultar: false,
+	criar: false,
+	editar: false,
+	iniciar: false,
+	alocar: false,
+}
+
+/**
+ * Soma dias a uma data ISO `aaaa-mm-dd` em UTC, sem depender do fuso local.
+ * Datas inválidas devolvem string vazia para o chamador tratar como ausente.
+ */
+export function somarDiasIso(valor: string, dias: number): string {
+	if (!dataIsoValida(valor)) return ''
+	const [ano, mes, dia] = valor.split('-').map(Number)
+	const data = new Date(Date.UTC(ano, mes - 1, dia + dias))
+	return data.toISOString().slice(0, 10)
+}
+
+/** Fim sugerido para o início informado, com a duração de 15 dias inclusivos. */
+export function fimSugerido(inicio: string): string {
+	return somarDiasIso(inicio, DURACAO_SUGERIDA_DIAS - 1)
+}
+
+/**
+ * Datas planejadas de uma Sprint. O término não pode ser anterior ao início;
+ * a duração é sugerida, não obrigatória.
+ */
+export function validarPeriodoSprint(
+	inicioPlanejado: string,
+	fimPlanejado: string,
+): ErrosPeriodoSprint {
+	const erros: ErrosPeriodoSprint = {}
+	const inicio = (inicioPlanejado ?? '').trim()
+	const fim = (fimPlanejado ?? '').trim()
+	if (!dataIsoValida(inicio))
+		erros.inicioPlanejado = 'Informe uma data de início válida.'
+	if (!dataIsoValida(fim))
+		erros.fimPlanejado = 'Informe uma data de término válida.'
+	else if (dataIsoValida(inicio) && fim < inicio)
+		erros.fimPlanejado =
+			'O término planejado não pode ser anterior ao início planejado.'
+	return erros
+}
+
+/**
+ * Capacidades de planejamento de Sprints. Somente Capitão e Gestor criam,
+ * editam, iniciam e alocam; os demais perfis apenas consultam.
+ */
+export function capacidadesSprintsPorPerfil(
+	perfil: UserRole | null | undefined,
+): CapacidadesSprints {
+	if (!perfil) return { ...CAPACIDADES_SPRINTS_NENHUMA }
+	if (perfil === 'capitao' || perfil === 'gestor')
+		return {
+			consultar: true,
+			criar: true,
+			editar: true,
+			iniciar: true,
+			alocar: true,
+		}
+	return {
+		consultar: true,
+		criar: false,
+		editar: false,
+		iniciar: false,
+		alocar: false,
+	}
+}
+
+export function situacaoSprintRotulo(situacao: SituacaoSprint): string {
+	return ROTULOS_SITUACAO_SPRINT[situacao]
+}
+
+/**
+ * Motivos que impedem a Alocação: prazo, estimativa de esforço válida e ao
+ * menos um Responsável ativo. Prazo, estimativa e Responsável são opcionais no
+ * Backlog, então a recusa aponta exatamente o que falta.
+ */
+export function impedimentosAlocacao(
+	atividade: Pick<Atividade, 'prazo' | 'estimativa' | 'responsaveis'>,
+): ImpedimentoAlocacao[] {
+	const impedimentos: ImpedimentoAlocacao[] = []
+	if (!atividade.prazo)
+		impedimentos.push({
+			campo: 'prazo',
+			mensagem: 'Informe o prazo antes de alocar a atividade.',
+		})
+	if (
+		atividade.estimativa === null ||
+		atividade.estimativa === undefined ||
+		!ESTIMATIVAS.includes(atividade.estimativa)
+	)
+		impedimentos.push({
+			campo: 'estimativa',
+			mensagem:
+				'Defina uma estimativa de 1, 2, 3, 5, 8, 13 ou 21 antes de alocar.',
+		})
+	if (!atividade.responsaveis.some((item) => item.ativo))
+		impedimentos.push({
+			campo: 'responsavel',
+			mensagem:
+				'Selecione ao menos um responsável ativo antes de alocar.',
+		})
+	return impedimentos
+}
+
+const ORDEM_SITUACAO_SPRINT: Record<SituacaoSprint, number> = {
+	'em-andamento': 0,
+	planejada: 1,
+	encerrada: 2,
+}
+
+/**
+ * Ordena Sprints para a UI: em andamento primeiro, depois as planejadas por
+ * início crescente e, por fim, as encerradas pelo fim mais recente.
+ */
+export function ordenarSprints<
+	T extends Pick<
+		Sprint,
+		'nome' | 'situacao' | 'inicioPlanejado' | 'fimPlanejado' | 'fimEfetivo'
+	>,
+>(sprints: readonly T[]): T[] {
+	return [...sprints].sort((a, b) => {
+		const porSituacao =
+			ORDEM_SITUACAO_SPRINT[a.situacao] -
+			ORDEM_SITUACAO_SPRINT[b.situacao]
+		if (porSituacao !== 0) return porSituacao
+		if (a.situacao === 'encerrada') {
+			const fimA = a.fimEfetivo ?? a.fimPlanejado
+			const fimB = b.fimEfetivo ?? b.fimPlanejado
+			const porFim = fimB.localeCompare(fimA)
+			if (porFim !== 0) return porFim
+		} else {
+			const porInicio = a.inicioPlanejado.localeCompare(b.inicioPlanejado)
+			if (porInicio !== 0) return porInicio
+		}
+		return a.nome.localeCompare(b.nome, 'pt-BR')
+	})
 }

@@ -32,7 +32,7 @@ interface ApiSprint {
 	fimEfetivo?: string | null
 }
 
-interface ApiAtividadeQuadro extends ApiAtividade {
+export interface ApiAtividadeQuadro extends ApiAtividade {
 	capacidades: CapacidadesAtividade
 }
 

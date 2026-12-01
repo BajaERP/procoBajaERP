@@ -5,34 +5,50 @@ import {
 } from '../../services/atividades/erros.ts'
 import {
 	MOTIVO_MAXIMO,
+	NOME_SPRINT_MAXIMO,
 	capacidadesCompletas,
 	capacidadesDaAtividade as capacidadesDaAtividadePara,
 	capacidadesPorPerfil,
 	capacidadesQuadroPorPerfil,
+	capacidadesSprintsPorPerfil,
 	atividadeVisivelPara,
 	filtrarBacklog,
 	filtrarQuadro,
+	impedimentosAlocacao,
+	normalizarTexto,
+	ordenarSprints,
 	podeCriarAtividade,
 	transicaoPermitida,
 	validarAtividade,
+	validarPeriodoSprint,
 } from '../../services/atividades/regras.ts'
 import { ROTULOS_ESTADO } from '../../services/atividades/tipos.ts'
 import type {
 	AlteracaoAtividade,
+	AlteracaoSprint,
 	Atividade,
 	AtividadeNoQuadro,
 	AtorBacklog,
 	CapacidadesAtividade,
 	CapacidadesBacklogAtividade,
+	CapacidadesSprints,
+	ConfirmacaoSprint,
+	ErrosAtividade,
+	ErrosSprint,
 	EstadoAtividade,
 	EscopoOpcoes,
 	FiltrosBacklog,
 	FiltrosQuadro,
+	FiltrosSprints,
 	NovaAtividade,
+	NovaSprint,
+	OpcaoSprint,
 	OpcoesBacklog,
 	OpcoesQuadro,
 	Prioridade,
+	OpcoesSprints,
 	RegistroAndamento,
+	SprintDetalhe,
 } from '../../services/atividades/tipos.ts'
 import {
 	pessoaDaFonte,
@@ -42,14 +58,18 @@ import {
 } from './escopo.ts'
 import { criarSeedQuadro, fonteEquipeDemo } from './seed.ts'
 import type {
+	AlocacaoArmazenada,
 	AtividadeArmazenada,
 	FonteEquipeBacklog,
 	QuadroArmazenado,
+	SprintArmazenada,
 } from './seed.ts'
 
 export interface BacklogStoreOpcoes {
 	fonteEquipe: () => FonteEquipeBacklog
 	agora?: () => Date
+	/** Semente alternativa do módulo, usada apenas por testes. */
+	seed?: () => QuadroArmazenado
 }
 
 /**
@@ -85,6 +105,28 @@ export interface BacklogStore {
 		para: EstadoAtividade,
 		motivo?: string,
 	): AtividadeNoQuadro
+	opcoesSprints(ator: AtorBacklog | null): OpcoesSprints
+	listarSprints(
+		ator: AtorBacklog | null,
+		filtros: FiltrosSprints,
+	): OpcaoSprint[]
+	obterSprint(ator: AtorBacklog | null, id: string): SprintDetalhe
+	criarSprint(ator: AtorBacklog | null, entrada: NovaSprint): SprintDetalhe
+	editarSprint(
+		ator: AtorBacklog | null,
+		id: string,
+		alteracoes: AlteracaoSprint,
+	): SprintDetalhe
+	iniciarSprint(
+		ator: AtorBacklog | null,
+		id: string,
+		confirmacao: ConfirmacaoSprint,
+	): SprintDetalhe
+	alocarAtividade(
+		ator: AtorBacklog | null,
+		sprintId: string,
+		atividadeId: string,
+	): SprintDetalhe
 	simularFalhaNaProximaConsulta(): void
 	restaurar(): void
 }
@@ -142,7 +184,8 @@ function paraAtividade(
 }
 
 export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
-	let dados = criarSeedQuadro(opcoes.fonteEquipe())
+	const semear = opcoes.seed ?? (() => criarSeedQuadro(opcoes.fonteEquipe()))
+	let dados = semear()
 	let falharNaProximaConsulta = false
 
 	const agora = () => (opcoes.agora ?? (() => new Date()))().toISOString()
@@ -259,6 +302,124 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 						}
 					: item,
 			),
+		}
+	}
+
+	function ativosDaFonte(fonte: FonteEquipeBacklog): Set<string> {
+		return new Set(
+			fonte.subsistemas
+				.filter((item) => item.ativo)
+				.map((item) => item.id),
+		)
+	}
+
+	function encontrarSprint(id: string): SprintArmazenada {
+		const sprint = dados.sprints.find((item) => item.id === id)
+		if (!sprint) throw new ErroConflito('A Sprint não foi encontrada.')
+		return sprint
+	}
+
+	function validarDadosSprint(
+		nome: string,
+		inicioPlanejado: string,
+		fimPlanejado: string,
+	): ErrosSprint {
+		const erros: ErrosSprint = {}
+		if (!nome) erros.nome = 'Informe o nome da Sprint.'
+		else if (nome.length > NOME_SPRINT_MAXIMO)
+			erros.nome = `O nome da Sprint deve ter até ${NOME_SPRINT_MAXIMO} caracteres.`
+		Object.assign(
+			erros,
+			validarPeriodoSprint(inicioPlanejado, fimPlanejado),
+		)
+		return erros
+	}
+
+	function exigirCapacidadeSprints(
+		ator: AtorBacklog | null,
+		capacidade: keyof Omit<CapacidadesSprints, 'consultar'>,
+		mensagem: string,
+	): AtorBacklog {
+		const atual = exigirAtor(ator)
+		if (!capacidadesSprintsPorPerfil(atual.perfil)[capacidade])
+			throw new ErroPermissao(mensagem)
+		return atual
+	}
+
+	function atividadesVisiveis(
+		ator: AtorBacklog,
+		fonte: FonteEquipeBacklog,
+	): Atividade[] {
+		const ativos = ativosDaFonte(fonte)
+		return dados.atividades
+			.map((atividade) => paraAtividade(atividade, fonte, dados))
+			.filter((atividade) =>
+				atividadeVisivelPara(atividade, ator, ativos),
+			)
+	}
+
+	function resumoDaSprint(
+		sprint: SprintArmazenada,
+		atividades: Atividade[],
+	): OpcaoSprint {
+		return {
+			...sprint,
+			totalAtividades: atividades.filter(
+				(atividade) =>
+					!atividade.arquivada && atividade.sprint?.id === sprint.id,
+			).length,
+		}
+	}
+
+	function resumosDeSprints(
+		ator: AtorBacklog,
+		fonte: FonteEquipeBacklog,
+	): OpcaoSprint[] {
+		const atividades = atividadesVisiveis(ator, fonte)
+		const administrador =
+			ator.perfil === 'capitao' || ator.perfil === 'gestor'
+		return ordenarSprints(
+			dados.sprints
+				.filter(
+					(sprint) =>
+						administrador ||
+						atividades.some(
+							(atividade) =>
+								!atividade.arquivada &&
+								atividade.sprint?.id === sprint.id,
+						),
+				)
+				.map((sprint) => resumoDaSprint(sprint, atividades)),
+		)
+	}
+
+	function detalheDaSprint(
+		sprint: SprintArmazenada,
+		ator: AtorBacklog,
+		fonte: FonteEquipeBacklog,
+	): SprintDetalhe {
+		const ativos = ativosDaFonte(fonte)
+		const atividades = dados.atividades
+			.map((atividade) => paraAtividade(atividade, fonte, dados))
+			.filter(
+				(atividade) =>
+					!atividade.arquivada && atividade.sprint?.id === sprint.id,
+			)
+			.filter((atividade) =>
+				atividadeVisivelPara(atividade, ator, ativos),
+			)
+			.map((atividade) => comCapacidades(atividade, ator))
+		if (
+			ator.perfil !== 'capitao' &&
+			ator.perfil !== 'gestor' &&
+			atividades.length === 0
+		)
+			throw new ErroPermissao(
+				'Esta Sprint não está disponível para o seu perfil.',
+			)
+		return {
+			...sprint,
+			atividades: filtrarQuadro(atividades, {}),
 		}
 	}
 
@@ -582,11 +743,241 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				atual,
 			)
 		},
+		opcoesSprints(ator) {
+			const atual = exigirAtor(ator)
+			const fonte = opcoes.fonteEquipe()
+			const sprints = resumosDeSprints(atual, fonte)
+			return {
+				capacidades: capacidadesSprintsPorPerfil(atual.perfil),
+				sprints,
+				disponiveis: sprints.filter(
+					(sprint) => sprint.situacao !== 'encerrada',
+				),
+			}
+		},
+		listarSprints(ator, filtros) {
+			const atual = exigirAtor(ator)
+			if (falharNaProximaConsulta) {
+				falharNaProximaConsulta = false
+				throw new Error(
+					'Não foi possível carregar as Sprints demonstrativas.',
+				)
+			}
+			const fonte = opcoes.fonteEquipe()
+			const busca = normalizarTexto(filtros.busca ?? '')
+			const situacao = filtros.situacao ?? null
+			return resumosDeSprints(atual, fonte).filter(
+				(sprint) =>
+					(!situacao || sprint.situacao === situacao) &&
+					(!busca || normalizarTexto(sprint.nome).includes(busca)),
+			)
+		},
+		obterSprint(ator, id) {
+			const atual = exigirAtor(ator)
+			return detalheDaSprint(
+				encontrarSprint(id),
+				atual,
+				opcoes.fonteEquipe(),
+			)
+		},
+		criarSprint(ator, entrada) {
+			const atual = exigirCapacidadeSprints(
+				ator,
+				'criar',
+				'Seu perfil não pode criar Sprints.',
+			)
+			const nome = (entrada.nome ?? '').trim()
+			const inicioPlanejado = (entrada.inicioPlanejado ?? '').trim()
+			const fimPlanejado = (entrada.fimPlanejado ?? '').trim()
+			const erros = validarDadosSprint(
+				nome,
+				inicioPlanejado,
+				fimPlanejado,
+			)
+			if (Object.keys(erros).length)
+				throw new ErroValidacao('Confira os campos indicados.', erros)
+			const sprint: SprintArmazenada = {
+				id: `spr-${crypto.randomUUID()}`,
+				nome,
+				objetivo: entrada.objetivo?.trim() || null,
+				situacao: 'planejada',
+				inicioPlanejado,
+				fimPlanejado,
+				inicioEfetivo: null,
+				fimEfetivo: null,
+			}
+			dados = { ...dados, sprints: [...dados.sprints, sprint] }
+			return detalheDaSprint(sprint, atual, opcoes.fonteEquipe())
+		},
+		editarSprint(ator, id, alteracoes) {
+			const atual = exigirCapacidadeSprints(
+				ator,
+				'editar',
+				'Seu perfil não pode editar Sprints.',
+			)
+			const existente = encontrarSprint(id)
+			if (existente.situacao === 'encerrada')
+				throw new ErroConflito('Sprints encerradas são imutáveis.')
+			const nome = (alteracoes.nome ?? existente.nome).trim()
+			const objetivo =
+				alteracoes.objetivo !== undefined
+					? alteracoes.objetivo?.trim() || null
+					: (existente.objetivo ?? null)
+			if (
+				existente.situacao === 'em-andamento' &&
+				alteracoes.inicioPlanejado !== undefined &&
+				alteracoes.inicioPlanejado !== existente.inicioPlanejado
+			)
+				throw new ErroValidacao(
+					'O início planejado não pode ser alterado após iniciar a Sprint.',
+					{
+						inicioPlanejado:
+							'O início planejado não pode ser alterado após iniciar a Sprint.',
+					},
+				)
+			const inicioPlanejado = (
+				alteracoes.inicioPlanejado ?? existente.inicioPlanejado
+			).trim()
+			const fimPlanejado = (
+				alteracoes.fimPlanejado ?? existente.fimPlanejado
+			).trim()
+			const erros = validarDadosSprint(
+				nome,
+				inicioPlanejado,
+				fimPlanejado,
+			)
+			if (Object.keys(erros).length)
+				throw new ErroValidacao('Confira os campos indicados.', erros)
+			dados = {
+				...dados,
+				sprints: dados.sprints.map((item) =>
+					item.id === id
+						? {
+								...item,
+								nome,
+								objetivo,
+								inicioPlanejado,
+								fimPlanejado,
+							}
+						: item,
+				),
+			}
+			return detalheDaSprint(
+				encontrarSprint(id),
+				atual,
+				opcoes.fonteEquipe(),
+			)
+		},
+		iniciarSprint(ator, id, confirmacao) {
+			const atual = exigirCapacidadeSprints(
+				ator,
+				'iniciar',
+				'Seu perfil não pode iniciar Sprints.',
+			)
+			const sprint = encontrarSprint(id)
+			if (sprint.situacao === 'encerrada')
+				throw new ErroConflito('Sprints encerradas são imutáveis.')
+			if (sprint.situacao === 'em-andamento')
+				throw new ErroConflito('Esta Sprint já está em andamento.')
+			if (confirmacao?.confirmado !== true)
+				throw new ErroValidacao('Confirme o início da Sprint.', {
+					confirmacao: 'Confirme o início da Sprint.',
+				})
+			const emAndamento = dados.sprints.find(
+				(item) => item.situacao === 'em-andamento',
+			)
+			if (emAndamento)
+				throw new ErroConflito(
+					`A ${emAndamento.nome} já está em andamento. Encerre-a antes de iniciar outra.`,
+				)
+			const em = agora()
+			dados = {
+				...dados,
+				sprints: dados.sprints.map((item) =>
+					item.id === id
+						? {
+								...item,
+								situacao: 'em-andamento',
+								inicioEfetivo: em,
+								fimEfetivo: null,
+							}
+						: item,
+				),
+			}
+			return detalheDaSprint(
+				encontrarSprint(id),
+				atual,
+				opcoes.fonteEquipe(),
+			)
+		},
+		alocarAtividade(ator, sprintId, atividadeId) {
+			const atual = exigirCapacidadeSprints(
+				ator,
+				'alocar',
+				'Seu perfil não pode alocar atividades em Sprints.',
+			)
+			const fonte = opcoes.fonteEquipe()
+			const sprint = encontrarSprint(sprintId)
+			if (sprint.situacao === 'encerrada')
+				throw new ErroConflito(
+					'Sprints encerradas são imutáveis: não é possível alocar atividades.',
+				)
+			const atividade = exigirVisivel(atividadeId, atual, fonte)
+			if (atividade.arquivada)
+				throw new ErroConflito(
+					'Atividades arquivadas não podem ser alocadas.',
+				)
+			if (atividade.alocacaoId)
+				throw new ErroConflito(
+					'Esta atividade já possui uma Alocação vigente.',
+				)
+			const impedimentos = impedimentosAlocacao(
+				paraAtividade(atividade, fonte, dados),
+			)
+			if (impedimentos.length) {
+				const campos: ErrosAtividade = {}
+				for (const impedimento of impedimentos) {
+					const campo =
+						impedimento.campo === 'responsavel'
+							? 'responsavelIds'
+							: impedimento.campo
+					campos[campo] = impedimento.mensagem
+				}
+				throw new ErroValidacao(
+					'A atividade não atende aos requisitos de Alocação.',
+					campos,
+				)
+			}
+			const em = agora()
+			const alocacao: AlocacaoArmazenada = {
+				id: `aloc-${crypto.randomUUID()}`,
+				atividadeId: atividade.id,
+				sprintId: sprint.id,
+			}
+			dados = {
+				...dados,
+				alocacoes: [...dados.alocacoes, alocacao],
+				atividades: dados.atividades.map((item) =>
+					item.id === atividade.id
+						? {
+								...item,
+								alocacaoId: alocacao.id,
+								atualizadaEm: em,
+							}
+						: item,
+				),
+			}
+			return detalheDaSprint(
+				encontrarSprint(sprintId),
+				atual,
+				opcoes.fonteEquipe(),
+			)
+		},
 		simularFalhaNaProximaConsulta() {
 			falharNaProximaConsulta = true
 		},
 		restaurar() {
-			dados = criarSeedQuadro(opcoes.fonteEquipe())
+			dados = semear()
 		},
 	}
 }
