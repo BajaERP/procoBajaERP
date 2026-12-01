@@ -9,6 +9,7 @@ import EquipePage from '../pages/EquipePage'
 import GestaoPage from '../pages/GestaoPage'
 import AtividadesPage from '../pages/AtividadesPage'
 import BacklogPage from '../pages/atividades/BacklogPage'
+import QuadroPage from '../pages/atividades/QuadroPage'
 import FinanceiroPage from '../pages/FinanceiroPage'
 import CompeticoesPage from '../pages/CompeticoesPage'
 import DocumentacaoPage from '../pages/DocumentacaoPage'
@@ -48,12 +49,7 @@ export const router = createHashRouter([
 				Component: AtividadesPage,
 				children: [
 					{ index: true, element: <Navigate to="backlog" replace /> },
-					{
-						path: 'quadro',
-						element: (
-							<PlaceholderPage title="Quadro de atividades" />
-						),
-					},
+					{ path: 'quadro', Component: QuadroPage },
 					{ path: 'backlog', Component: BacklogPage },
 					{
 						path: 'sprints',
