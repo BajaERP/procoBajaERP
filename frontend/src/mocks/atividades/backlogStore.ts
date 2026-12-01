@@ -4,6 +4,7 @@ import {
 	ErroValidacao,
 } from '../../services/atividades/erros.ts'
 import {
+	MOTIVO_MAXIMO,
 	capacidadesCompletas,
 	capacidadesDaAtividade as capacidadesDaAtividadePara,
 	capacidadesPorPerfil,
@@ -542,6 +543,13 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 					throw new ErroValidacao('Informe o motivo da reabertura.', {
 						motivo: 'Informe o motivo da reabertura.',
 					})
+				if (texto.length > MOTIVO_MAXIMO)
+					throw new ErroValidacao(
+						`O motivo da reabertura deve ter até ${MOTIVO_MAXIMO} caracteres.`,
+						{
+							motivo: `O motivo da reabertura deve ter até ${MOTIVO_MAXIMO} caracteres.`,
+						},
+					)
 				atualizarEstado(existente, para, atual, texto)
 			} else {
 				if (!capacidades.atualizarAndamento)
