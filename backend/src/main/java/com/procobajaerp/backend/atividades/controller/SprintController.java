@@ -20,8 +20,12 @@ import com.procobajaerp.backend.atividades.domain.SituacaoSprint;
 import com.procobajaerp.backend.atividades.dto.AlocarAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.AlocacaoCriadaResposta;
 import com.procobajaerp.backend.atividades.dto.EditarSprintRequisicao;
+import com.procobajaerp.backend.atividades.dto.EncerrarSprintRequisicao;
 import com.procobajaerp.backend.atividades.dto.IniciarSprintRequisicao;
 import com.procobajaerp.backend.atividades.dto.PlanejarSprintRequisicao;
+import com.procobajaerp.backend.atividades.dto.ResultadoSprintResposta;
+import com.procobajaerp.backend.atividades.dto.RetiradaAlocacaoResposta;
+import com.procobajaerp.backend.atividades.dto.RetirarAlocacaoRequisicao;
 import com.procobajaerp.backend.atividades.dto.SprintDetalheResposta;
 import com.procobajaerp.backend.atividades.dto.SprintResumoDetalhadoResposta;
 import com.procobajaerp.backend.atividades.service.SprintService;
@@ -48,6 +52,11 @@ public class SprintController {
         return sprints.buscar(eu.getId(), id);
     }
 
+    @GetMapping("/{id}/resultado")
+    public ResultadoSprintResposta resultado(@AuthenticationPrincipal UsuarioAutenticado eu, @PathVariable Long id) {
+        return sprints.resultado(eu.getId(), id);
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public SprintResumoDetalhadoResposta planejar(@AuthenticationPrincipal UsuarioAutenticado eu,
@@ -72,5 +81,18 @@ public class SprintController {
     public AlocacaoCriadaResposta alocar(@AuthenticationPrincipal UsuarioAutenticado eu, @PathVariable Long id,
             @Valid @RequestBody AlocarAtividadeRequisicao dados) {
         return sprints.alocar(eu.getId(), id, dados);
+    }
+
+    @PostMapping("/{id}/alocacoes/{atividadeId}/retirada")
+    public RetiradaAlocacaoResposta retirar(@AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long id, @PathVariable Long atividadeId,
+            @Valid @RequestBody RetirarAlocacaoRequisicao dados) {
+        return sprints.retirar(eu.getId(), id, atividadeId, dados);
+    }
+
+    @PostMapping("/{id}/encerramento")
+    public ResultadoSprintResposta encerrar(@AuthenticationPrincipal UsuarioAutenticado eu, @PathVariable Long id,
+            @RequestBody(required = false) @Valid EncerrarSprintRequisicao dados) {
+        return sprints.encerrar(eu.getId(), id, dados);
     }
 }

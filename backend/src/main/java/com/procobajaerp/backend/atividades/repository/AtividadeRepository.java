@@ -1,5 +1,6 @@
 package com.procobajaerp.backend.atividades.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -16,6 +17,10 @@ public interface AtividadeRepository extends JpaRepository<Atividade, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Atividade a where a.id = :id")
     Optional<Atividade> travar(Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Atividade a where a.id in :ids order by a.id asc")
+    List<Atividade> travarPorIds(Collection<Long> ids);
 
     @Query("""
             select distinct a from Atividade a

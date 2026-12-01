@@ -1,5 +1,6 @@
 package com.procobajaerp.backend.atividades.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -20,6 +21,10 @@ public interface SprintRepository extends JpaRepository<Sprint, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from Sprint s where s.id = :id")
     Optional<Sprint> travar(Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from Sprint s where s.id in :ids order by s.id asc")
+    List<Sprint> travarPorIds(Collection<Long> ids);
 
     @Query("""
             select s from Sprint s

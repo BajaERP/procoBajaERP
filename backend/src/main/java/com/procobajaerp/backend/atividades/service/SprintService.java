@@ -3,9 +3,14 @@ package com.procobajaerp.backend.atividades.service;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -15,28 +20,47 @@ import org.springframework.transaction.annotation.Transactional;
 import com.procobajaerp.backend.atividades.domain.AlocacaoSprint;
 import com.procobajaerp.backend.atividades.domain.Atividade;
 import com.procobajaerp.backend.atividades.domain.DesfechoAlocacao;
+import com.procobajaerp.backend.atividades.domain.EstadoAtividade;
 import com.procobajaerp.backend.atividades.domain.EstimativaFibonacci;
+import com.procobajaerp.backend.atividades.domain.HistoricoPlanejamentoAtividade;
+import com.procobajaerp.backend.atividades.domain.HistoricoStatusAtividade;
 import com.procobajaerp.backend.atividades.domain.PoliticaAtividades;
 import com.procobajaerp.backend.atividades.domain.RequisitoAlocacaoPendente;
 import com.procobajaerp.backend.atividades.domain.SituacaoSprint;
 import com.procobajaerp.backend.atividades.domain.Sprint;
+import com.procobajaerp.backend.atividades.domain.TipoDestinoAlocacao;
 import com.procobajaerp.backend.atividades.domain.TipoEntradaSprint;
 import com.procobajaerp.backend.atividades.dto.AlertasSprintResumo;
 import com.procobajaerp.backend.atividades.dto.AlocarAtividadeRequisicao;
+import com.procobajaerp.backend.atividades.dto.AlocacaoAtualResumo;
 import com.procobajaerp.backend.atividades.dto.AlocacaoCriadaResposta;
 import com.procobajaerp.backend.atividades.dto.AlocacaoCriadaResposta.AlocacaoResumo;
 import com.procobajaerp.backend.atividades.dto.AlocacaoCriadaResposta.AtividadeAlocadaResumo;
 import com.procobajaerp.backend.atividades.dto.CapacidadesSprintResposta;
+import com.procobajaerp.backend.atividades.dto.DestinoAlocacaoRequisicao;
+import com.procobajaerp.backend.atividades.dto.DestinoPassagemResumo;
 import com.procobajaerp.backend.atividades.dto.EditarSprintRequisicao;
+import com.procobajaerp.backend.atividades.dto.EncerrarSprintRequisicao;
+import com.procobajaerp.backend.atividades.dto.EncerrarSprintRequisicao.DestinoPendenciaRequisicao;
 import com.procobajaerp.backend.atividades.dto.IniciarSprintRequisicao;
 import com.procobajaerp.backend.atividades.dto.PassagemSprintResposta;
 import com.procobajaerp.backend.atividades.dto.PlanejarSprintRequisicao;
+import com.procobajaerp.backend.atividades.dto.ResultadoSprintResposta;
+import com.procobajaerp.backend.atividades.dto.ResultadoSprintResposta.CabecalhoSprintResultado;
+import com.procobajaerp.backend.atividades.dto.ResultadoSprintResposta.ItemResultadoPassagem;
+import com.procobajaerp.backend.atividades.dto.ResultadoSprintResposta.ItemResultadoRetirada;
+import com.procobajaerp.backend.atividades.dto.ResultadoSprintResposta.ResumoResultadoSprint;
 import com.procobajaerp.backend.atividades.dto.ResumoPassagensSprint;
+import com.procobajaerp.backend.atividades.dto.RetiradaAlocacaoResposta;
+import com.procobajaerp.backend.atividades.dto.RetiradaAlocacaoResposta.AtividadeResumoRetirada;
+import com.procobajaerp.backend.atividades.dto.RetirarAlocacaoRequisicao;
 import com.procobajaerp.backend.atividades.dto.SprintDetalheResposta;
 import com.procobajaerp.backend.atividades.dto.SprintResumo;
 import com.procobajaerp.backend.atividades.dto.SprintResumoDetalhadoResposta;
 import com.procobajaerp.backend.atividades.repository.AlocacaoSprintRepository;
 import com.procobajaerp.backend.atividades.repository.AtividadeRepository;
+import com.procobajaerp.backend.atividades.repository.HistoricoPlanejamentoAtividadeRepository;
+import com.procobajaerp.backend.atividades.repository.HistoricoStatusAtividadeRepository;
 import com.procobajaerp.backend.atividades.repository.SprintRepository;
 import com.procobajaerp.backend.equipe.domain.Usuario;
 import com.procobajaerp.backend.equipe.dto.Resumo;
@@ -46,7 +70,9 @@ import com.procobajaerp.backend.shared.ConflitoException;
 import com.procobajaerp.backend.shared.NaoEncontradoException;
 import com.procobajaerp.backend.shared.RegraDeNegocioException;
 
-/** Planejamento, início confirmado e Alocação de Atividades em Sprints (Módulo 02, issue #96). */
+import tools.jackson.databind.json.JsonMapper;
+
+/** Planejamento, ciclo de vida, Alocações, retiradas, transferências e encerramento de Sprints (Módulo 02). */
 @Service
 @Transactional
 public class SprintService {
@@ -54,14 +80,22 @@ public class SprintService {
     private final SprintRepository sprints;
     private final AtividadeRepository atividades;
     private final AlocacaoSprintRepository alocacoes;
+    private final HistoricoStatusAtividadeRepository historicoStatus;
+    private final HistoricoPlanejamentoAtividadeRepository historicoPlanejamento;
     private final CatalogoEquipeService equipe;
+    private final JsonMapper json;
 
     public SprintService(SprintRepository sprints, AtividadeRepository atividades,
-            AlocacaoSprintRepository alocacoes, CatalogoEquipeService equipe) {
+            AlocacaoSprintRepository alocacoes, HistoricoStatusAtividadeRepository historicoStatus,
+            HistoricoPlanejamentoAtividadeRepository historicoPlanejamento, CatalogoEquipeService equipe,
+            JsonMapper json) {
         this.sprints = sprints;
         this.atividades = atividades;
         this.alocacoes = alocacoes;
+        this.historicoStatus = historicoStatus;
+        this.historicoPlanejamento = historicoPlanejamento;
         this.equipe = equipe;
+        this.json = json;
     }
 
     @Transactional(readOnly = true)
@@ -120,6 +154,17 @@ public class SprintService {
                 alertas(sprint),
                 capacidades(ator, sprint, emAndamento),
                 passagensVisiveis.stream().map(SprintService::passagemResposta).toList());
+    }
+
+    @Transactional(readOnly = true)
+    public ResultadoSprintResposta resultado(Long atorId, Long id) {
+        Usuario ator = equipe.buscarUsuarioCompleto(atorId);
+        Sprint sprint = sprints.buscarCompleta(id)
+                .orElseThrow(() -> new NaoEncontradoException("Sprint não encontrada."));
+        List<AlocacaoSprint> passagensVisiveis = alocacoes.listarCompletasPorSprint(id).stream()
+                .filter(al -> PoliticaAtividades.podeVer(ator, al.getAtividade()))
+                .toList();
+        return montarResultado(sprint, passagensVisiveis);
     }
 
     public SprintResumoDetalhadoResposta planejar(Long atorId, PlanejarSprintRequisicao dados) {
@@ -254,6 +299,392 @@ public class SprintService {
                         atividade.isCompartilhada(),
                         MapeadoresAtividades.subsistemasOrdenados(atividade),
                         MapeadoresAtividades.responsaveisOrdenados(atividade)));
+    }
+
+    public RetiradaAlocacaoResposta retirar(Long atorId, Long sprintId, Long atividadeId,
+            RetirarAlocacaoRequisicao dados) {
+        Usuario ator = exigirGestaoDeSprints(atorId);
+        DestinoAlocacaoRequisicao destino = dados.destino();
+        if (destino.tipo() == TipoDestinoAlocacao.BACKLOG && destino.sprintId() != null) {
+            throw new RegraDeNegocioException(
+                    "Não informe sprintId quando o destino da retirada for BACKLOG.",
+                    Map.of("erros", Map.of("destino.sprintId", "Remova o identificador da Sprint para retornar ao Backlog.")));
+        }
+        if (destino.tipo() == TipoDestinoAlocacao.SPRINT && destino.sprintId() == null) {
+            throw new RegraDeNegocioException(
+                    "Informe a Sprint planejada de destino para a retirada.",
+                    Map.of("erros", Map.of("destino.sprintId", "Selecione uma Sprint planejada de destino.")));
+        }
+        if (destino.tipo() == TipoDestinoAlocacao.SPRINT && destino.sprintId().equals(sprintId)) {
+            throw new RegraDeNegocioException(
+                    "A Sprint de destino deve ser diferente da Sprint atual.",
+                    Map.of("erros", Map.of("destino.sprintId", "Escolha outra Sprint planejada ou o Backlog.")));
+        }
+
+        Set<Long> sprintsParaTravar = new TreeSet<>();
+        sprintsParaTravar.add(sprintId);
+        if (destino.tipo() == TipoDestinoAlocacao.SPRINT) {
+            sprintsParaTravar.add(destino.sprintId());
+        }
+        Map<Long, Sprint> sprintsTravadas = sprints.travarPorIds(sprintsParaTravar).stream()
+                .collect(Collectors.toMap(Sprint::getId, Function.identity()));
+
+        Sprint sprintAtual = sprintsTravadas.get(sprintId);
+        if (sprintAtual == null) {
+            throw new NaoEncontradoException("Sprint não encontrada.");
+        }
+        if (sprintAtual.getSituacao() == SituacaoSprint.ENCERRADA) {
+            throw new ConflitoException("Não é possível retirar Atividades de uma Sprint já encerrada.");
+        }
+
+        Sprint destinoSprint = null;
+        if (destino.tipo() == TipoDestinoAlocacao.SPRINT) {
+            destinoSprint = sprintsTravadas.get(destino.sprintId());
+            if (destinoSprint == null) {
+                throw new RegraDeNegocioException(
+                        "A Sprint de destino (#" + destino.sprintId() + ") não existe.",
+                        Map.of("erros", Map.of("destino.sprintId", "Escolha uma Sprint planejada válida.")));
+            }
+            if (destinoSprint.getSituacao() != SituacaoSprint.PLANEJADA) {
+                throw new RegraDeNegocioException(
+                        "A Sprint de destino (#" + destinoSprint.getId()
+                                + ") precisa estar na situação PLANEJADA.",
+                        Map.of("erros", Map.of("destino.sprintId", "Escolha uma Sprint planejada.")));
+            }
+        }
+
+        atividades.travar(atividadeId)
+                .orElseThrow(() -> new NaoEncontradoException("Atividade não encontrada."));
+        Atividade atividade = atividades.buscarCompleta(atividadeId)
+                .orElseThrow(() -> new NaoEncontradoException("Atividade não encontrada."));
+
+        AlocacaoSprint aberta = alocacoes.buscarAbertaDaAtividade(atividadeId).orElse(null);
+        if (aberta == null || !aberta.getSprint().getId().equals(sprintId)) {
+            throw new NaoEncontradoException("A Atividade não possui Alocação aberta nesta Sprint.");
+        }
+        if (atividade.getStatus() == EstadoAtividade.CONCLUIDA) {
+            throw new ConflitoException("Atividades concluídas não podem ser retiradas da Sprint.");
+        }
+
+        String motivo = dados.motivo().strip();
+        OffsetDateTime agora = OffsetDateTime.now();
+        aberta.retirarAntesDoEncerramento(ator, motivo, destinoSprint != null ? ator : null, agora);
+        // Fecha a passagem anterior antes de abrir outra para respeitar ux_atividades_sprints_uma_aberta.
+        alocacoes.flush();
+
+        AlocacaoSprint novaAlocacao = null;
+        if (destinoSprint != null) {
+            novaAlocacao = alocacoes.save(new AlocacaoSprint(
+                    atividade, destinoSprint, TipoEntradaSprint.TRANSFERENCIA, aberta.getId(), ator, motivo, agora));
+            alocacoes.flush();
+        }
+
+        List<AlocacaoSprint> historicoAtividade = alocacoes.listarPorAtividade(atividadeId);
+        SprintResumo sprintOrigem = historicoAtividade.isEmpty()
+                ? SprintResumo.de(sprintAtual)
+                : SprintResumo.de(historicoAtividade.get(0).getSprint());
+        int transferencias = (int) historicoAtividade.stream()
+                .filter(al -> al.getOrigem() == TipoEntradaSprint.TRANSFERENCIA)
+                .count();
+
+        DestinoPassagemResumo resumoDestino = destinoSprint == null
+                ? new DestinoPassagemResumo(TipoDestinoAlocacao.BACKLOG, null)
+                : new DestinoPassagemResumo(TipoDestinoAlocacao.SPRINT, SprintResumo.de(destinoSprint));
+
+        ItemResultadoRetirada passagemEncerrada = new ItemResultadoRetirada(
+                aberta.getId(),
+                atividade.getId(),
+                atividade.getTitulo(),
+                aberta.getOrigem(),
+                aberta.getTransferidaDaAlocacaoId(),
+                sprintOrigem,
+                aberta.getDesfecho(),
+                aberta.getEstadoNoEncerramento(),
+                atividade.getStatus(),
+                false,
+                atividade.getPrazo(),
+                aberta.getEntradaEm(),
+                aberta.getSaidaEm(),
+                Resumo.de(ator),
+                motivo,
+                resumoDestino);
+
+        AlocacaoAtualResumo novaAlocacaoResumo = AlocacaoAtualResumo.de(novaAlocacao);
+        return new RetiradaAlocacaoResposta(
+                passagemEncerrada,
+                novaAlocacaoResumo,
+                new AtividadeResumoRetirada(
+                        atividade.getId(),
+                        atividade.getTitulo(),
+                        atividade.getStatus(),
+                        atividade.getPrazo(),
+                        transferencias,
+                        novaAlocacaoResumo));
+    }
+
+    public ResultadoSprintResposta encerrar(Long atorId, Long sprintId, EncerrarSprintRequisicao dados) {
+        Usuario ator = exigirGestaoDeSprints(atorId);
+        if (dados == null || !Boolean.TRUE.equals(dados.confirmacao())) {
+            throw new RegraDeNegocioException(
+                    "Confirme o encerramento da Sprint para prosseguir.",
+                    Map.of("erros", Map.of("confirmacao", "É obrigatório confirmar o encerramento da Sprint.")));
+        }
+
+        List<DestinoPendenciaRequisicao> informados = dados.destinosPendencias() == null
+                ? List.of()
+                : dados.destinosPendencias();
+
+        Set<Long> sprintsParaTravar = new TreeSet<>();
+        sprintsParaTravar.add(sprintId);
+        for (DestinoPendenciaRequisicao item : informados) {
+            if (item.destino() != null && item.destino().sprintId() != null) {
+                sprintsParaTravar.add(item.destino().sprintId());
+            }
+        }
+        Map<Long, Sprint> sprintsTravadas = sprints.travarPorIds(sprintsParaTravar).stream()
+                .collect(Collectors.toMap(Sprint::getId, Function.identity()));
+
+        Sprint sprint = sprintsTravadas.get(sprintId);
+        if (sprint == null) {
+            throw new NaoEncontradoException("Sprint não encontrada.");
+        }
+        if (sprint.getSituacao() == SituacaoSprint.PLANEJADA) {
+            throw new ConflitoException("Esta Sprint ainda não foi iniciada e não pode ser encerrada.");
+        }
+        if (sprint.getSituacao() == SituacaoSprint.ENCERRADA) {
+            throw new ConflitoException("Esta Sprint já foi encerrada.");
+        }
+
+        List<Long> atividadeIdsAbertas = alocacoes.listarIdsAtividadesAbertasPorSprint(sprintId);
+        if (!atividadeIdsAbertas.isEmpty()) {
+            atividades.travarPorIds(atividadeIdsAbertas);
+        }
+        List<AlocacaoSprint> abertas = alocacoes.listarAbertasCompletasPorSprint(sprintId);
+
+        List<AlocacaoSprint> concluidas = new ArrayList<>();
+        List<AlocacaoSprint> pendentes = new ArrayList<>();
+        Map<Long, AlocacaoSprint> pendentePorAtividade = new LinkedHashMap<>();
+        for (AlocacaoSprint passagem : abertas) {
+            if (passagem.getAtividade().getStatus() == EstadoAtividade.CONCLUIDA) {
+                concluidas.add(passagem);
+            } else {
+                pendentes.add(passagem);
+                pendentePorAtividade.put(passagem.getAtividade().getId(), passagem);
+            }
+        }
+
+        Map<Long, DestinoPendenciaRequisicao> destinoPorAtividade = validarDestinosEncerramento(
+                sprintId, informados, pendentes, pendentePorAtividade, sprintsTravadas);
+
+        OffsetDateTime agora = OffsetDateTime.now();
+        sprint.encerrar(ator, agora);
+        for (AlocacaoSprint passagem : concluidas) {
+            passagem.encerrarNaSprint(EstadoAtividade.CONCLUIDA, ator, agora);
+        }
+        for (AlocacaoSprint passagem : pendentes) {
+            passagem.encerrarNaSprint(passagem.getAtividade().getStatus(), ator, agora);
+        }
+        // Encerra todas as alocações abertas antes de abrir as transferências na Sprint futura.
+        alocacoes.flush();
+
+        for (AlocacaoSprint passagem : pendentes) {
+            Atividade atividade = passagem.getAtividade();
+            DestinoPendenciaRequisicao item = destinoPorAtividade.get(atividade.getId());
+            if (item.destino().tipo() == TipoDestinoAlocacao.SPRINT) {
+                Sprint destinoSprint = sprintsTravadas.get(item.destino().sprintId());
+                alocacoes.save(new AlocacaoSprint(
+                        atividade, destinoSprint, TipoEntradaSprint.TRANSFERENCIA,
+                        passagem.getId(), ator, null, agora));
+            }
+            if (item.novoPrazo() != null && !item.novoPrazo().equals(atividade.getPrazo())) {
+                String anterior = atividade.getPrazo() == null ? null : atividade.getPrazo().toString();
+                String novo = item.novoPrazo().toString();
+                Map<String, Object> antes = new LinkedHashMap<>();
+                antes.put("prazo", anterior);
+                Map<String, Object> depois = new LinkedHashMap<>();
+                depois.put("prazo", novo);
+                historicoPlanejamento.save(new HistoricoPlanejamentoAtividade(
+                        atividade, ator, json.writeValueAsString(antes), json.writeValueAsString(depois), agora));
+                atividade.atualizarPrazo(item.novoPrazo(), agora);
+            }
+        }
+        alocacoes.flush();
+        sprints.flush();
+
+        List<AlocacaoSprint> todasDaSprint = alocacoes.listarCompletasPorSprint(sprintId);
+        return montarResultado(sprint, todasDaSprint);
+    }
+
+    private static Map<Long, DestinoPendenciaRequisicao> validarDestinosEncerramento(
+            Long sprintId,
+            List<DestinoPendenciaRequisicao> informados,
+            List<AlocacaoSprint> pendentes,
+            Map<Long, AlocacaoSprint> pendentePorAtividade,
+            Map<Long, Sprint> sprintsTravadas) {
+        Map<Long, DestinoPendenciaRequisicao> destinoPorAtividade = new LinkedHashMap<>();
+        List<Map<String, Object>> pendenciasInvalidas = new ArrayList<>();
+        Map<String, String> erros = new LinkedHashMap<>();
+
+        for (DestinoPendenciaRequisicao item : informados) {
+            Long atvId = item.atividadeId();
+            if (destinoPorAtividade.containsKey(atvId)) {
+                registrarPendenciaInvalida(pendenciasInvalidas, erros, atvId,
+                        "destinosPendencias[" + atvId + "]",
+                        "A Atividade pendente foi informada mais de uma vez.");
+                continue;
+            }
+            if (!pendentePorAtividade.containsKey(atvId)) {
+                registrarPendenciaInvalida(pendenciasInvalidas, erros, atvId,
+                        "destinosPendencias[" + atvId + "]",
+                        "A Atividade informada não é uma pendência aberta desta Sprint.");
+                continue;
+            }
+
+            DestinoAlocacaoRequisicao destino = item.destino();
+            if (destino.tipo() == TipoDestinoAlocacao.BACKLOG) {
+                if (destino.sprintId() != null) {
+                    registrarPendenciaInvalida(pendenciasInvalidas, erros, atvId,
+                            "destinosPendencias[" + atvId + "].sprintId",
+                            "Não informe sprintId quando o destino for BACKLOG.");
+                    continue;
+                }
+            } else {
+                if (destino.sprintId() == null) {
+                    registrarPendenciaInvalida(pendenciasInvalidas, erros, atvId,
+                            "destinosPendencias[" + atvId + "].sprintId",
+                            "Informe a Sprint planejada de destino.");
+                    continue;
+                }
+                if (destino.sprintId().equals(sprintId)) {
+                    registrarPendenciaInvalida(pendenciasInvalidas, erros, atvId,
+                            "destinosPendencias[" + atvId + "].sprintId",
+                            "Não é possível transferir uma pendência para a própria Sprint encerrada.");
+                    continue;
+                }
+                Sprint destinoSprint = sprintsTravadas.get(destino.sprintId());
+                if (destinoSprint == null) {
+                    registrarPendenciaInvalida(pendenciasInvalidas, erros, atvId,
+                            "destinosPendencias[" + atvId + "].sprintId",
+                            "A Sprint de destino (#" + destino.sprintId() + ") não foi encontrada.");
+                    continue;
+                }
+                if (destinoSprint.getSituacao() != SituacaoSprint.PLANEJADA) {
+                    registrarPendenciaInvalida(pendenciasInvalidas, erros, atvId,
+                            "destinosPendencias[" + atvId + "].sprintId",
+                            "A Sprint de destino (#" + destinoSprint.getId()
+                                    + ") deve estar na situação PLANEJADA.");
+                    continue;
+                }
+            }
+            destinoPorAtividade.put(atvId, item);
+        }
+
+        for (AlocacaoSprint pendente : pendentes) {
+            Long atvId = pendente.getAtividade().getId();
+            if (!destinoPorAtividade.containsKey(atvId)
+                    && !erros.containsKey("destinosPendencias[" + atvId + "]")
+                    && !erros.containsKey("destinosPendencias[" + atvId + "].sprintId")) {
+                registrarPendenciaInvalida(pendenciasInvalidas, erros, atvId,
+                        "destinosPendencias[" + atvId + "]",
+                        "Informe o destino da pendência (Backlog ou Sprint planejada).");
+            }
+        }
+
+        if (!pendenciasInvalidas.isEmpty()) {
+            throw new RegraDeNegocioException(
+                    "Não foi possível encerrar a Sprint porque existem pendências sem destino válido. "
+                            + "Nenhuma alteração foi salva.",
+                    Map.of("pendenciasInvalidas", pendenciasInvalidas, "erros", erros));
+        }
+        return destinoPorAtividade;
+    }
+
+    private static void registrarPendenciaInvalida(List<Map<String, Object>> invalidas, Map<String, String> erros,
+            Long atividadeId, String campo, String motivo) {
+        invalidas.add(Map.of("atividadeId", atividadeId, "motivo", motivo));
+        erros.putIfAbsent(campo, motivo);
+    }
+
+    private ResultadoSprintResposta montarResultado(Sprint sprint, List<AlocacaoSprint> passagensVisiveis) {
+        Map<Long, AlocacaoSprint> destinoPorOrigemId = new HashMap<>();
+        Map<Long, SprintResumo> sprintOrigemPorAtividade = new HashMap<>();
+        Map<Long, OffsetDateTime> ultimaReaberturaPorAtividade = new HashMap<>();
+
+        if (!passagensVisiveis.isEmpty()) {
+            List<Long> passagemIds = passagensVisiveis.stream().map(AlocacaoSprint::getId).toList();
+            alocacoes.listarPorTransferidasDe(passagemIds)
+                    .forEach(filha -> destinoPorOrigemId.putIfAbsent(filha.getTransferidaDaAlocacaoId(), filha));
+
+            Set<Long> atividadeIds = passagensVisiveis.stream()
+                    .map(al -> al.getAtividade().getId())
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+            alocacoes.listarPorAtividades(atividadeIds)
+                    .forEach(al -> sprintOrigemPorAtividade.putIfAbsent(
+                            al.getAtividade().getId(), SprintResumo.de(al.getSprint())));
+            historicoStatus.listarReaberturasPorAtividades(atividadeIds, EstadoAtividade.CONCLUIDA)
+                    .forEach(h -> ultimaReaberturaPorAtividade.merge(
+                            h.getAtividade().getId(), h.getAlteradoEm(), (a, b) -> a.isAfter(b) ? a : b));
+        }
+
+        List<ItemResultadoPassagem> concluidas = new ArrayList<>();
+        List<ItemResultadoPassagem> naoConcluidas = new ArrayList<>();
+        List<ItemResultadoRetirada> retiradas = new ArrayList<>();
+        List<ItemResultadoPassagem> emAberto = new ArrayList<>();
+
+        for (AlocacaoSprint passagem : passagensVisiveis) {
+            Atividade atividade = passagem.getAtividade();
+            SprintResumo sprintOrigem = sprintOrigemPorAtividade.getOrDefault(
+                    atividade.getId(), SprintResumo.de(passagem.getSprint()));
+            DesfechoAlocacao desfecho = passagem.getDesfecho();
+
+            switch (desfecho) {
+                case CONCLUIDA -> {
+                    OffsetDateTime ultimaReabertura = ultimaReaberturaPorAtividade.get(atividade.getId());
+                    boolean reaberta = atividade.getStatus() != EstadoAtividade.CONCLUIDA
+                            || (ultimaReabertura != null && passagem.getSaidaEm() != null
+                                    && ultimaReabertura.isAfter(passagem.getSaidaEm()));
+                    concluidas.add(new ItemResultadoPassagem(
+                            passagem.getId(), atividade.getId(), atividade.getTitulo(), passagem.getOrigem(),
+                            passagem.getTransferidaDaAlocacaoId(), sprintOrigem, desfecho,
+                            passagem.getEstadoNoEncerramento(), atividade.getStatus(), reaberta,
+                            atividade.getPrazo(), passagem.getEntradaEm(), passagem.getSaidaEm(), null));
+                }
+                case NAO_CONCLUIDA -> naoConcluidas.add(new ItemResultadoPassagem(
+                        passagem.getId(), atividade.getId(), atividade.getTitulo(), passagem.getOrigem(),
+                        passagem.getTransferidaDaAlocacaoId(), sprintOrigem, desfecho,
+                        passagem.getEstadoNoEncerramento(), atividade.getStatus(), false,
+                        atividade.getPrazo(), passagem.getEntradaEm(), passagem.getSaidaEm(),
+                        resolverDestino(destinoPorOrigemId.get(passagem.getId()))));
+                case RETIRADA -> retiradas.add(new ItemResultadoRetirada(
+                        passagem.getId(), atividade.getId(), atividade.getTitulo(), passagem.getOrigem(),
+                        passagem.getTransferidaDaAlocacaoId(), sprintOrigem, desfecho,
+                        passagem.getEstadoNoEncerramento(), atividade.getStatus(), false,
+                        atividade.getPrazo(), passagem.getEntradaEm(), passagem.getSaidaEm(),
+                        Resumo.de(passagem.getEncerradaPor()), passagem.getMotivoTransferencia(),
+                        resolverDestino(destinoPorOrigemId.get(passagem.getId()))));
+                case ALOCADA -> emAberto.add(new ItemResultadoPassagem(
+                        passagem.getId(), atividade.getId(), atividade.getTitulo(), passagem.getOrigem(),
+                        passagem.getTransferidaDaAlocacaoId(), sprintOrigem, desfecho,
+                        passagem.getEstadoNoEncerramento(), atividade.getStatus(), false,
+                        atividade.getPrazo(), passagem.getEntradaEm(), passagem.getSaidaEm(), null));
+            }
+        }
+
+        return new ResultadoSprintResposta(
+                new CabecalhoSprintResultado(
+                        sprint.getId(), sprint.getNome(), sprint.getInicio(), sprint.getFim(),
+                        sprint.getIniciadaEm(), sprint.getEncerradaEm(), Resumo.de(sprint.getEncerradaPor()),
+                        sprint.getSituacao()),
+                new ResumoResultadoSprint(
+                        passagensVisiveis.size(), concluidas.size(), naoConcluidas.size(),
+                        retiradas.size(), emAberto.size()),
+                concluidas, naoConcluidas, retiradas, emAberto);
+    }
+
+    private static DestinoPassagemResumo resolverDestino(AlocacaoSprint filha) {
+        return filha == null
+                ? new DestinoPassagemResumo(TipoDestinoAlocacao.BACKLOG, null)
+                : new DestinoPassagemResumo(TipoDestinoAlocacao.SPRINT, SprintResumo.de(filha.getSprint()));
     }
 
     private Usuario exigirGestaoDeSprints(Long atorId) {
