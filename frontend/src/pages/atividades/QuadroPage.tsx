@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CalendarRange } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '../../contexts/AuthContext'
@@ -58,6 +58,7 @@ export default function QuadroPage() {
 	const [revisao, setRevisao] = useState(0)
 	const [detalhe, setDetalhe] = useState<AtividadeNoQuadro | null>(null)
 	const [indicacoes, setIndicacoes] = useState<Indicacao[]>([])
+	const detalheAbertoId = useRef<string | null>(null)
 
 	useEffect(() => {
 		const ator = user
@@ -170,12 +171,22 @@ export default function QuadroPage() {
 	const temFiltros = Boolean(filtros.subsistemaId || filtros.responsavelId)
 
 	function aoAtualizarDetalhe(atualizada: AtividadeNoQuadro) {
-		setDetalhe(atualizada)
+		if (detalheAbertoId.current === atualizada.id) setDetalhe(atualizada)
 		setRevisao((valor) => valor + 1)
 		toast.success(
 			`Andamento atualizado: ${ROTULOS_ESTADO[atualizada.estado]}.`,
 			{ toasterId: 'atividades-quadro' },
 		)
+	}
+
+	function abrirDetalhe(atividade: AtividadeNoQuadro) {
+		detalheAbertoId.current = atividade.id
+		setDetalhe(atividade)
+	}
+
+	function fecharDetalhe() {
+		detalheAbertoId.current = null
+		setDetalhe(null)
 	}
 
 	function simularFalha() {
@@ -262,7 +273,7 @@ export default function QuadroPage() {
 									opcoesState.data.consulta.subsistemas
 								}
 								indicacoes={indicacoes}
-								onAbrir={setDetalhe}
+								onAbrir={abrirDetalhe}
 							/>
 						)}
 
@@ -286,7 +297,7 @@ export default function QuadroPage() {
 					atividade={detalhe}
 					opcoes={opcoes}
 					indicacoes={indicacoes}
-					onClose={() => setDetalhe(null)}
+					onClose={fecharDetalhe}
 					onAtualizada={aoAtualizarDetalhe}
 				/>
 			)}

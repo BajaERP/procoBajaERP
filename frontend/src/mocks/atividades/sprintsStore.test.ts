@@ -96,6 +96,13 @@ function store() {
 	})
 }
 
+function storeComFonte(equipe: FonteEquipeBacklog) {
+	return criarBacklogStore({
+		fonteEquipe: () => equipe,
+		agora: () => new Date(AGORA),
+	})
+}
+
 /**
  * A semente demonstrativa traz a Sprint 2026.2 em andamento, então o caminho de
  * sucesso de `iniciarSprint` precisa de uma semente sem Sprint em andamento.
@@ -323,10 +330,12 @@ test('editarSprint permite ajustar a Sprint planejada', () => {
 	const quadro = store()
 	const editada = quadro.editarSprint(ana, 'spr-2026-3', {
 		nome: 'Sprint 2026.3 revisada',
+		objetivo: 'Validar o conjunto motopropulsor.',
 		inicioPlanejado: '2026-12-14',
 		fimPlanejado: '2026-12-28',
 	})
 	assert.equal(editada.nome, 'Sprint 2026.3 revisada')
+	assert.equal(editada.objetivo, 'Validar o conjunto motopropulsor.')
 	assert.equal(editada.inicioPlanejado, '2026-12-14')
 	assert.equal(editada.fimPlanejado, '2026-12-28')
 	assert.equal(editada.situacao, 'planejada')
@@ -352,21 +361,36 @@ test('editarSprint permite ajustar a Sprint planejada', () => {
 	)
 })
 
-test('editarSprint recusa Sprint encerrada e em andamento', () => {
+test('editarSprint permite ajustes limitados na Sprint em andamento', () => {
 	const quadro = store()
 	assert.throws(
 		() => quadro.editarSprint(ana, 'spr-2026-1', { nome: 'Reescrita' }),
 		(error: unknown) => recusa(error, ErroConflito, [/imutáveis/]),
 	)
+	const atualizada = quadro.editarSprint(ana, 'spr-2026-2', {
+		nome: 'Sprint 2026.2 revisada',
+		objetivo: 'Fechar os testes de campo.',
+		fimPlanejado: '2026-12-03',
+	})
+	assert.equal(atualizada.nome, 'Sprint 2026.2 revisada')
+	assert.equal(atualizada.objetivo, 'Fechar os testes de campo.')
+	assert.equal(atualizada.inicioPlanejado, '2026-11-16')
+	assert.equal(atualizada.fimPlanejado, '2026-12-03')
 	assert.throws(
-		() => quadro.editarSprint(ana, 'spr-2026-2', { nome: 'Reescrita' }),
+		() =>
+			quadro.editarSprint(ana, 'spr-2026-2', {
+				inicioPlanejado: '2026-11-17',
+			}),
 		(error: unknown) =>
-			recusa(error, ErroConflito, [
-				/não podem ter o planejamento alterado/,
+			recusa(error, ErroValidacao, [
+				/início planejado não pode ser alterado/,
 			]),
 	)
 	assert.equal(quadro.obterSprint(ana, 'spr-2026-1').nome, 'Sprint 2026.1')
-	assert.equal(quadro.obterSprint(ana, 'spr-2026-2').nome, 'Sprint 2026.2')
+	assert.equal(
+		quadro.obterSprint(ana, 'spr-2026-2').nome,
+		'Sprint 2026.2 revisada',
+	)
 
 	// sem identidade ou sem permissão a recusa vem antes do conflito de situação
 	assert.throws(
@@ -672,6 +696,98 @@ test('alocarAtividade recusa Sprint encerrada, arquivada e já alocada', () => {
 	assert.equal(sprintDe(quadro, ana, 'spr-2026-3')?.totalAtividades, 0)
 })
 
+test('retirada revalida prazo, Fibonacci e Responsável ativo antes da transferência', () => {
+	for (const alteracoes of [{ prazo: null }, { estimativa: null }]) {
+		const quadro = store()
+		const id = 'atv-sprint-mapa-fixacoes'
+		quadro.alocarAtividade(ana, 'spr-2026-2', id)
+		quadro.editar(ana, id, alteracoes)
+		const antes = quadro.obter(ana, id)
+		assert.throws(
+			() =>
+				quadro.retirarAtividade(ana, 'spr-2026-2', id, {
+					motivo: 'Transferir para a próxima Sprint.',
+					destino: { tipo: 'sprint', sprintId: 'spr-2026-3' },
+				}),
+			(error: unknown) => error instanceof ErroValidacao,
+		)
+		assert.equal(quadro.obter(ana, id).alocacao?.sprintId, 'spr-2026-2')
+		assert.equal(quadro.obter(ana, id).prazo, antes.prazo)
+		assert.equal(quadro.obter(ana, id).estimativa, antes.estimativa)
+	}
+
+	const equipe = fonte()
+	const quadro = storeComFonte(equipe)
+	const id = 'atv-sprint-mapa-fixacoes'
+	quadro.alocarAtividade(ana, 'spr-2026-2', id)
+	equipe.integrantes.find((item) => item.id === 'diego')!.ativo = false
+	assert.throws(
+		() =>
+			quadro.retirarAtividade(ana, 'spr-2026-2', id, {
+				motivo: 'Transferir para a próxima Sprint.',
+				destino: { tipo: 'sprint', sprintId: 'spr-2026-3' },
+			}),
+		(error: unknown) => error instanceof ErroValidacao,
+	)
+	assert.equal(quadro.obter(ana, id).alocacao?.sprintId, 'spr-2026-2')
+	quadro.retirarAtividade(ana, 'spr-2026-2', id, {
+		motivo: 'Voltar ao Backlog enquanto o responsável está indisponível.',
+		destino: { tipo: 'backlog' },
+	})
+	assert.equal(quadro.obter(ana, id).alocacao, null)
+})
+
+test('retirada de atividade concluída e encerramento de Sprint planejada são recusados', () => {
+	const quadro = store()
+	assert.throws(
+		() =>
+			quadro.retirarAtividade(ana, 'spr-2026-2', 'atv-quadro-freio', {
+				motivo: 'Não deve remover trabalho concluído.',
+				destino: { tipo: 'backlog' },
+			}),
+		(error: unknown) => recusa(error, ErroConflito, [/concluídas/]),
+	)
+	assert.throws(
+		() =>
+			quadro.encerrarSprint(ana, 'spr-2026-3', {
+				confirmado: true,
+				destinos: {},
+			}),
+		(error: unknown) => recusa(error, ErroConflito, [/em andamento/]),
+	)
+	assert.equal(quadro.obterSprint(ana, 'spr-2026-3').situacao, 'planejada')
+})
+
+test('encerramento valida todas as transferências antes de gravar qualquer destino', () => {
+	const quadro = store()
+	const pendencias = quadro.listarPendencias(ana, 'spr-2026-2')
+	const semPrazo = pendencias[0].atividade.id
+	quadro.editar(ana, semPrazo, { prazo: null })
+	const destinos: Record<
+		string,
+		{ tipo: 'backlog' } | { tipo: 'sprint'; sprintId: string }
+	> = Object.fromEntries(
+		pendencias.map(({ atividade }) => [atividade.id, { tipo: 'backlog' }]),
+	)
+	destinos[semPrazo] = { tipo: 'sprint', sprintId: 'spr-2026-3' }
+
+	assert.throws(
+		() =>
+			quadro.encerrarSprint(ana, 'spr-2026-2', {
+				confirmado: true,
+				destinos,
+			}),
+		(error: unknown) => error instanceof ErroValidacao,
+	)
+	assert.equal(quadro.obterSprint(ana, 'spr-2026-2').situacao, 'em-andamento')
+	for (const { atividade } of pendencias)
+		assert.equal(
+			quadro.obter(ana, atividade.id).alocacao?.sprintId,
+			'spr-2026-2',
+			'nenhuma alocação mudou antes de todas as validações passarem',
+		)
+})
+
 test('alocarAtividade aponta nos campos o impedimento da Alocação', () => {
 	const quadro = store()
 	const casos: [string, string[]][] = [
@@ -792,7 +908,7 @@ test('quem pode alocar enxerga toda atividade, de qualquer subsistema', () => {
 	}
 })
 
-test('listarSprints ordena por situação e não recorta a lista por perfil', () => {
+test('listarSprints recorta a lista conforme as atividades visíveis ao perfil', () => {
 	const quadro = store()
 	assert.deepEqual(ids(quadro.listarSprints(ana, {})), [
 		'spr-2026-2',
@@ -800,12 +916,25 @@ test('listarSprints ordena por situação e não recorta a lista por perfil', ()
 		'spr-2026-4',
 		'spr-2026-1',
 	])
-	for (const ator of [...comComando, ...semComando])
+	for (const ator of comComando)
 		assert.deepEqual(
 			ids(quadro.listarSprints(ator, {})),
 			['spr-2026-2', 'spr-2026-3', 'spr-2026-4', 'spr-2026-1'],
-			`${ator.perfil} vê o mesmo conjunto de Sprints`,
+			`${ator.perfil} vê todas as Sprints`,
 		)
+	for (const ator of semComando) {
+		const visiveis = quadro.listarSprints(ator, {})
+		assert.ok(
+			!visiveis.some((sprint) =>
+				['spr-2026-3', 'spr-2026-4'].includes(sprint.id),
+			),
+			`${ator.perfil} não vê Sprints sem atividades visíveis`,
+		)
+		assert.ok(
+			visiveis.every((sprint) => sprint.totalAtividades > 0),
+			`${ator.perfil} recebe somente Sprints com atividades visíveis`,
+		)
+	}
 	assert.throws(
 		() => quadro.listarSprints(null, {}),
 		(error: unknown) => recusa(error, ErroPermissao),
@@ -829,12 +958,7 @@ test('a contagem de atividades da listagem segue a visibilidade do perfil', () =
 		quadro
 			.listarSprints(elisa, {})
 			.map((item) => [item.id, item.totalAtividades] as const),
-		[
-			['spr-2026-2', 4],
-			['spr-2026-3', 0],
-			['spr-2026-4', 0],
-			['spr-2026-1', 0],
-		],
+		[['spr-2026-2', 4]],
 		'o Membro conta só o que vê',
 	)
 	assert.equal(
@@ -971,7 +1095,7 @@ test('arquivar a atividade sai do detalhe da Sprint e da contagem', () => {
 	assert.equal(sprintDe(quadro, ana, 'spr-2026-2')?.totalAtividades, 5)
 })
 
-test('opcoesSprints traz capacidades, disponiveis e a contagem por perfil', () => {
+test('opcoesSprints restringe metadados por Sprints com atividade visível', () => {
 	const quadro = store()
 	const doCapitao = quadro.opcoesSprints(ana)
 	assert.deepEqual(doCapitao.capacidades, {
@@ -1003,10 +1127,52 @@ test('opcoesSprints traz capacidades, disponiveis e a contagem por perfil', () =
 		retirar: false,
 		encerrar: false,
 	})
+	assert.deepEqual(ids(quadro.opcoesSprints(elisa).sprints), ['spr-2026-2'])
+	assert.deepEqual(ids(quadro.opcoesSprints(joao).sprints), [
+		'spr-2026-2',
+		'spr-2026-1',
+	])
+	assert.deepEqual(ids(quadro.listarSprints(elisa, {})), ['spr-2026-2'])
+	assert.throws(
+		() => quadro.obterSprint(elisa, 'spr-2026-1'),
+		(error: unknown) => recusa(error, ErroPermissao),
+		'Membro não pode consultar Sprint sem atividade visível',
+	)
+	assert.throws(
+		() => quadro.obterSprint(joao, 'spr-2026-3'),
+		(error: unknown) => recusa(error, ErroPermissao),
+		'Orientador não pode consultar Sprint sem atividade visível',
+	)
+	assert.throws(
+		() => quadro.obterResultado(elisa, 'spr-2026-1'),
+		(error: unknown) => recusa(error, ErroPermissao),
+		'Membro não pode consultar resultado de Sprint sem atividade visível',
+	)
 	assert.throws(
 		() => quadro.opcoesSprints(null),
 		(error: unknown) => recusa(error, ErroPermissao),
 	)
+})
+
+test('resultado usa o destino e o prazo salvos na passagem', () => {
+	const quadro = store()
+	const atividadeId = 'atv-sprint-mapa-fixacoes'
+	const prazoNaRetirada = quadro.obter(ana, atividadeId).prazo
+	quadro.alocarAtividade(ana, 'spr-2026-2', atividadeId)
+	quadro.retirarAtividade(ana, 'spr-2026-2', atividadeId, {
+		motivo: 'Aguardar componente no Backlog.',
+		destino: { tipo: 'backlog' },
+	})
+	quadro.editar(ana, atividadeId, { prazo: '2027-01-20' })
+	quadro.alocarAtividade(ana, 'spr-2026-3', atividadeId)
+
+	const item = quadro
+		.obterResultado(ana, 'spr-2026-2')
+		.itens.find((resultado) => resultado.atividadeId === atividadeId)!
+	assert.deepEqual(item.passagens[0].destino, { tipo: 'backlog' })
+	assert.equal(item.passagens[0].prazo, prazoNaRetirada)
+	assert.equal(item.prazo, prazoNaRetirada)
+	assert.deepEqual(item.destino, { tipo: 'backlog' })
 })
 
 test('falha simulada derruba apenas a próxima consulta de Sprints', () => {

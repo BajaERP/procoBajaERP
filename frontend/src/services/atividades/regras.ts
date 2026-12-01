@@ -2,6 +2,7 @@ import type { UserRole } from '../../contexts/AuthContext.ts'
 import { dataIsoValida } from './datas.ts'
 import {
 	ESTIMATIVAS,
+	PRIORIDADES,
 	ROTULOS_SITUACAO_SPRINT,
 	type Atividade,
 	type AtorBacklog,
@@ -263,6 +264,11 @@ export function validarAtividade(
 		!dataIsoValida(dados.prazo)
 	)
 		erros.prazo = 'Informe uma data válida.'
+	if (
+		dados.prioridade != null &&
+		!PRIORIDADES.includes(dados.prioridade as never)
+	)
+		erros.prioridade = 'Use uma prioridade válida.'
 
 	if (
 		dados.estimativa !== null &&

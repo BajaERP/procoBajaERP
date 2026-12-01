@@ -30,6 +30,17 @@ function Estimativa({ valor }: { valor: Atividade['estimativa'] }) {
 	)
 }
 
+function Prioridade({ valor }: { valor: Atividade['prioridade'] }) {
+	const nomes = {
+		BAIXA: 'Baixa',
+		MEDIA: 'Média',
+		ALTA: 'Alta',
+		URGENTE: 'Urgente',
+	} satisfies Record<Atividade['prioridade'], string>
+
+	return <span>{nomes[valor]}</span>
+}
+
 function Status({ arquivada }: { arquivada: boolean }) {
 	return (
 		<span
@@ -54,7 +65,7 @@ export function BacklogLista({
 	return (
 		<>
 			<div className="mt-4 hidden overflow-x-auto rounded-lg border border-hairline bg-surface-card md:block">
-				<table className="w-full min-w-[760px] border-collapse text-left text-xs">
+				<table className="w-full min-w-[840px] border-collapse text-left text-xs">
 					<caption className="sr-only">Atividades do backlog</caption>
 					<thead className="border-b border-hairline bg-surface-raised text-[11px] font-semibold uppercase text-mute">
 						<tr>
@@ -69,6 +80,9 @@ export function BacklogLista({
 							</th>
 							<th scope="col" className="px-4 py-3">
 								Prazo
+							</th>
+							<th scope="col" className="px-4 py-3">
+								Prioridade
 							</th>
 							<th scope="col" className="px-4 py-3">
 								Estimativa
@@ -120,6 +134,9 @@ export function BacklogLista({
 								</td>
 								<td className="px-4 py-3 align-top text-body">
 									{formatarData(atividade.prazo)}
+								</td>
+								<td className="px-4 py-3 align-top text-body">
+									<Prioridade valor={atividade.prioridade} />
 								</td>
 								<td className="px-4 py-3 align-top text-body">
 									<Estimativa valor={atividade.estimativa} />
@@ -194,6 +211,14 @@ export function BacklogLista({
 								<dt className="shrink-0 text-mute">Prazo:</dt>
 								<dd className="text-body">
 									{formatarData(atividade.prazo)}
+								</dd>
+							</div>
+							<div className="flex gap-2">
+								<dt className="shrink-0 text-mute">
+									Prioridade:
+								</dt>
+								<dd className="text-body">
+									<Prioridade valor={atividade.prioridade} />
 								</dd>
 							</div>
 							<div className="flex gap-2">

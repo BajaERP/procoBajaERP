@@ -104,7 +104,11 @@ function transferenciasDaAtividade(
 	const daAlocacao: Transferencia[] = []
 	for (const item of alocacoes) {
 		if (item.atividadeId !== atividade.id) continue
-		if (item.fechamento?.contexto !== 'retirada-sprint') continue
+		if (
+			item.fechamento?.contexto !== 'retirada-sprint' &&
+			item.fechamento?.contexto !== 'encerramento-sprint'
+		)
+			continue
 		const destinoId = destinoDeTransferencia(item.fechamento)
 		if (!destinoId) continue
 		daAlocacao.push({
@@ -117,7 +121,11 @@ function transferenciasDaAtividade(
 
 	const daHistoria: Transferencia[] = []
 	for (const registro of atividade.historico) {
-		if (registro.contexto !== 'retirada-sprint') continue
+		if (
+			registro.contexto !== 'retirada-sprint' &&
+			registro.contexto !== 'encerramento-sprint'
+		)
+			continue
 		const destino = registro.destino
 		if (destino?.tipo !== 'sprint') continue
 		daHistoria.push({
@@ -236,7 +244,7 @@ export function calcularIndicacoes({
 		}
 
 		const transferencia = ultimaTransferencia(atividade, alocacoes)
-		if (transferencia && atividade.sprint?.id === transferencia.destinoId) {
+		if (transferencia) {
 			const origem = nomeDaSprint(sprintsPorId, transferencia.origemId)
 			const destino = nomeDaSprint(sprintsPorId, transferencia.destinoId)
 			indicacoes.push({

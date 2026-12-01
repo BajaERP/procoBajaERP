@@ -3,6 +3,7 @@ import type {
 	DestinoPendencia,
 	EstadoAtividade,
 	Estimativa,
+	Prioridade,
 	ResultadoAlocacao,
 	SituacaoSprint,
 } from '../../services/atividades/tipos.ts'
@@ -36,6 +37,7 @@ export interface AtividadeArmazenada {
 	subsistemaIds: string[]
 	responsavelIds: string[]
 	prazo: string | null
+	prioridade: Prioridade
 	estimativa: Estimativa | null
 	arquivada: boolean
 	arquivamento?: ArquivamentoArmazenado | null
@@ -65,6 +67,7 @@ export interface RegistroArmazenado {
 export interface SprintArmazenada {
 	id: string
 	nome: string
+	objetivo?: string | null
 	situacao: SituacaoSprint
 	inicioPlanejado: string
 	fimPlanejado: string
@@ -131,7 +134,7 @@ export function criarSeedBacklog(
 
 	const atividades: Omit<
 		AtividadeArmazenada,
-		'estado' | 'historico' | 'alocacaoId'
+		'estado' | 'historico' | 'alocacaoId' | 'prioridade'
 	>[] = [
 		{
 			id: 'atv-suspensao-dianteira',
@@ -348,6 +351,7 @@ export function criarSeedBacklog(
 		.filter((atividade) => atividade.subsistemaIds.length > 0)
 		.map((atividade) => ({
 			...atividade,
+			prioridade: 'MEDIA' as const,
 			estado: 'nao-iniciada' as EstadoAtividade,
 			historico: [],
 			alocacaoId: null,
@@ -431,7 +435,7 @@ function atividadesDoQuadro(fonte: FonteEquipeBacklog): AtividadeArmazenada[] {
 		...(extras.resultado ? { resultado: extras.resultado } : {}),
 	})
 
-	return [
+	const atividades: Omit<AtividadeArmazenada, 'prioridade'>[] = [
 		{
 			id: 'atv-quadro-suspensao',
 			titulo: 'Montar suspensão dianteira',
@@ -623,6 +627,10 @@ function atividadesDoQuadro(fonte: FonteEquipeBacklog): AtividadeArmazenada[] {
 			atualizadaEm: '2026-11-02T21:05:00.000Z',
 		},
 	]
+	return atividades.map((atividade) => ({
+		...atividade,
+		prioridade: 'MEDIA',
+	}))
 }
 
 /**

@@ -52,22 +52,11 @@ function rotuloEstadoNaPassagem(passagem: PassagemAlocacao): string {
 	return `Estado no momento: ${ROTULOS_ESTADO[passagem.estadoNoMomento]} · Prazo preservado: ${prazo}`
 }
 
-/**
- * Destino de uma passagem. A passagem não carrega o destino no contrato, então
- * ele é derivado: a próxima passagem é a Sprint de destino; a última usa o
- * destino final do item ou, quando a Alocação ainda está aberta, a própria
- * Sprint do resultado.
- */
+/** O destino pertence à passagem encerrada e vem do registro persistido. */
 function destinoDaPassagem(
-	item: ItemResultadoSprint,
-	indice: number,
-	sprintId: string,
+	passagem: PassagemAlocacao,
 ): DestinoPendencia | null {
-	const proxima = item.passagens[indice + 1]
-	if (proxima) return { tipo: 'sprint', sprintId: proxima.sprintId }
-	if (item.destino) return item.destino
-	if (item.resultado === null) return { tipo: 'sprint', sprintId }
-	return null
+	return passagem.destino ?? null
 }
 
 function CartaoItemResultado({
@@ -177,11 +166,7 @@ function CartaoItemResultado({
 									/>
 									<span className="break-words font-semibold text-ink">
 										{descreverDestino(
-											destinoDaPassagem(
-												item,
-												indice,
-												sprintId,
-											),
+											destinoDaPassagem(passagem),
 											sprints,
 										)}
 									</span>

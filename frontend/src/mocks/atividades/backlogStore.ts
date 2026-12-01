@@ -55,6 +55,7 @@ import type {
 	OpcoesBacklog,
 	OpcoesIndicacoes,
 	OpcoesQuadro,
+	Prioridade,
 	OpcoesSprints,
 	PassagemAlocacao,
 	PendenciaSprint,
@@ -184,6 +185,7 @@ function normalizarNova(entrada: NovaAtividade): NovaAtividade {
 		subsistemaIds: semDuplicatas(entrada.subsistemaIds),
 		responsavelIds: semDuplicatas(entrada.responsavelIds),
 		prazo: entrada.prazo?.trim() || null,
+		prioridade: entrada.prioridade ?? 'MEDIA',
 		estimativa: entrada.estimativa ?? null,
 	}
 }
@@ -209,6 +211,7 @@ function paraAtividade(
 			pessoaDaFonte(fonte, id),
 		),
 		prazo: atividade.prazo,
+		prioridade: atividade.prioridade ?? 'MEDIA',
 		estimativa: atividade.estimativa,
 		arquivada: atividade.arquivada,
 		arquivamento: atividade.arquivamento
@@ -400,12 +403,25 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 			)
 	}
 
-	/** Indicações derivadas do estado compartilhado para as Atividades visíveis. */
-	function indicacoesPara(atividades: readonly Atividade[]): Indicacao[] {
+	/** Indicações derivadas do estado compartilhado e do escopo visível. */
+	function indicacoesPara(
+		ator: AtorBacklog,
+		atividades: readonly Atividade[],
+	): Indicacao[] {
+		const sprintsVisiveis =
+			ator.perfil === 'capitao' || ator.perfil === 'gestor'
+				? dados.sprints
+				: dados.sprints.filter((sprint) =>
+						atividades.some(
+							(atividade) =>
+								!atividade.arquivada &&
+								atividade.sprint?.id === sprint.id,
+						),
+					)
 		return ordenarIndicacoes(
 			calcularIndicacoes({
 				atividades,
-				sprints: dados.sprints,
+				sprints: sprintsVisiveis,
 				alocacoes: dados.alocacoes,
 				hoje: hoje(),
 			}),
@@ -465,9 +481,33 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 		fonte: FonteEquipeBacklog,
 	): OpcaoSprint[] {
 		const atividades = atividadesVisiveis(ator, fonte)
+		const administrador =
+			ator.perfil === 'capitao' || ator.perfil === 'gestor'
 		return ordenarSprints(
-			dados.sprints.map((sprint) => resumoDaSprint(sprint, atividades)),
+			dados.sprints
+				.filter(
+					(sprint) =>
+						administrador ||
+						atividades.some(
+							(atividade) =>
+								!atividade.arquivada &&
+								atividade.sprint?.id === sprint.id,
+						),
+				)
+				.map((sprint) => resumoDaSprint(sprint, atividades)),
 		)
+	}
+
+	function exigirSprintVisivel(
+		ator: AtorBacklog,
+		sprintId: string,
+		fonte: FonteEquipeBacklog,
+	): void {
+		if (ator.perfil === 'capitao' || ator.perfil === 'gestor') return
+		if (!resumosDeSprints(ator, fonte).some((item) => item.id === sprintId))
+			throw new ErroPermissao(
+				'Esta Sprint não está disponível para o seu perfil.',
+			)
 	}
 
 	function detalheDaSprint(
@@ -475,6 +515,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 		ator: AtorBacklog,
 		fonte: FonteEquipeBacklog,
 	): SprintDetalhe {
+		exigirSprintVisivel(ator, sprint.id, fonte)
 		const ativos = ativosDaFonte(fonte)
 		const atividades = dados.atividades
 			.map((atividade) => paraAtividade(atividade, fonte, dados))
@@ -551,6 +592,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				autorNome: fechamento.autorNome,
 				em: fechamento.em,
 				resultado: alocacao.resultado ?? null,
+				destino: fechamento.destino ?? null,
 			})
 		}
 		return passagens.sort((a, b) => a.em.localeCompare(b.em))
@@ -561,6 +603,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 		ator: AtorBacklog,
 		fonte: FonteEquipeBacklog,
 	): ResultadoSprint {
+		exigirSprintVisivel(ator, sprint.id, fonte)
 		const ativos = ativosDaFonte(fonte)
 		const itens: ItemResultadoSprint[] = []
 		for (const alocacao of dados.alocacoes) {
@@ -591,7 +634,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				resultado: alocacao.resultado ?? null,
 				retirada,
 				passagens: passagensDaAtividade(atividade.id),
-				prazo: atividade.prazo,
+				prazo: fechamento?.prazo ?? atividade.prazo,
 				destino: fechamento?.destino ?? null,
 			})
 		}
@@ -681,6 +724,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				subsistemaIds: nova.subsistemaIds,
 				responsavelIds: nova.responsavelIds ?? [],
 				prazo: nova.prazo ?? null,
+				prioridade: nova.prioridade as Prioridade,
 				estimativa: nova.estimativa ?? null,
 				arquivada: false,
 				arquivamento: null,
@@ -726,6 +770,10 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 					alteracoes.prazo !== undefined
 						? alteracoes.prazo
 						: existente.prazo,
+				prioridade:
+					alteracoes.prioridade !== undefined
+						? alteracoes.prioridade
+						: existente.prioridade,
 				estimativa:
 					alteracoes.estimativa !== undefined
 						? alteracoes.estimativa
@@ -751,6 +799,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				subsistemaIds: proposta.subsistemaIds,
 				responsavelIds: proposta.responsavelIds ?? [],
 				prazo: proposta.prazo ?? null,
+				prioridade: proposta.prioridade as Prioridade,
 				estimativa: proposta.estimativa ?? null,
 				atualizadaEm: agora(),
 			}
@@ -973,6 +1022,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 			const sprint: SprintArmazenada = {
 				id: `spr-${crypto.randomUUID()}`,
 				nome,
+				objetivo: entrada.objetivo?.trim() || null,
 				situacao: 'planejada',
 				inicioPlanejado,
 				fimPlanejado,
@@ -991,11 +1041,23 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 			const existente = encontrarSprint(id)
 			if (existente.situacao === 'encerrada')
 				throw new ErroConflito('Sprints encerradas são imutáveis.')
-			if (existente.situacao === 'em-andamento')
-				throw new ErroConflito(
-					'Sprints em andamento não podem ter o planejamento alterado.',
-				)
 			const nome = (alteracoes.nome ?? existente.nome).trim()
+			const objetivo =
+				alteracoes.objetivo !== undefined
+					? alteracoes.objetivo?.trim() || null
+					: (existente.objetivo ?? null)
+			if (
+				existente.situacao === 'em-andamento' &&
+				alteracoes.inicioPlanejado !== undefined &&
+				alteracoes.inicioPlanejado !== existente.inicioPlanejado
+			)
+				throw new ErroValidacao(
+					'O início planejado não pode ser alterado após iniciar a Sprint.',
+					{
+						inicioPlanejado:
+							'O início planejado não pode ser alterado após iniciar a Sprint.',
+					},
+				)
 			const inicioPlanejado = (
 				alteracoes.inicioPlanejado ?? existente.inicioPlanejado
 			).trim()
@@ -1013,7 +1075,13 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				...dados,
 				sprints: dados.sprints.map((item) =>
 					item.id === id
-						? { ...item, nome, inicioPlanejado, fimPlanejado }
+						? {
+								...item,
+								nome,
+								objetivo,
+								inicioPlanejado,
+								fimPlanejado,
+							}
 						: item,
 				),
 			}
@@ -1171,6 +1239,10 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				throw new ErroConflito(
 					'Atividades arquivadas não fazem parte do Quadro.',
 				)
+			if (atividade.estado === 'concluida')
+				throw new ErroConflito(
+					'Atividades concluídas não podem ser retiradas da Sprint.',
+				)
 			const motivo = (entrada.motivo ?? '').trim()
 			if (!motivo)
 				throw new ErroValidacao('Informe o motivo da retirada.', {
@@ -1190,6 +1262,25 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				})
 			const destino = entrada.destino
 			const fonte = opcoes.fonteEquipe()
+			if (destino.tipo === 'sprint') {
+				const impedimentos = impedimentosAlocacao(
+					paraAtividade(atividade, fonte, dados),
+				)
+				if (impedimentos.length) {
+					const campos: ErrosAtividade = {}
+					for (const impedimento of impedimentos) {
+						const campo =
+							impedimento.campo === 'responsavel'
+								? 'responsavelIds'
+								: impedimento.campo
+						campos[campo] = impedimento.mensagem
+					}
+					throw new ErroValidacao(
+						'A atividade não atende aos requisitos da nova Alocação.',
+						campos,
+					)
+				}
+			}
 			const autorNome = pessoaDaFonte(fonte, atual.id).nome
 			const em = agora()
 			const resultado: ResultadoAlocacao = 'nao-concluida'
@@ -1262,11 +1353,16 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 			const sprint = encontrarSprint(sprintId)
 			if (sprint.situacao === 'encerrada')
 				throw new ErroConflito('Sprints encerradas são imutáveis.')
+			if (sprint.situacao !== 'em-andamento')
+				throw new ErroConflito(
+					'Apenas Sprints em andamento podem ser encerradas.',
+				)
 			if (entrada?.confirmado !== true)
 				throw new ErroValidacao('Confirme o encerramento da Sprint.', {
 					confirmacao: 'Confirme o encerramento da Sprint.',
 				})
 			const destinos = entrada.destinos ?? {}
+			const fonte = opcoes.fonteEquipe()
 			const pendencias = dados.atividades.filter(
 				(atividade) =>
 					!atividade.arquivada &&
@@ -1279,14 +1375,24 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 				const destino = destinos[pendencia.id]
 				const mensagem = validarDestino(destino, sprint.id)
 				if (mensagem) campos[pendencia.id] = mensagem
-				else if (destino) destinoPorAtividade.set(pendencia.id, destino)
+				else if (destino?.tipo === 'sprint') {
+					const impedimentos = impedimentosAlocacao(
+						paraAtividade(pendencia, fonte, dados),
+					)
+					if (impedimentos.length)
+						campos[pendencia.id] = impedimentos
+							.map((item) => item.mensagem)
+							.join(' ')
+					else destinoPorAtividade.set(pendencia.id, destino)
+				} else if (destino) {
+					destinoPorAtividade.set(pendencia.id, destino)
+				}
 			}
 			if (Object.keys(campos).length)
 				throw new ErroValidacao(
 					'Revise os destinos das pendências antes de encerrar.',
 					campos,
 				)
-			const fonte = opcoes.fonteEquipe()
 			const autorNome = pessoaDaFonte(fonte, atual.id).nome
 			const em = agora()
 			const fechamentos = new Map<string, FechamentoAlocacao>()
@@ -1413,7 +1519,10 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 		opcoesIndicacoes(ator) {
 			const atual = exigirAtor(ator)
 			const fonte = opcoes.fonteEquipe()
-			const indicacoes = indicacoesPara(atividadesVisiveis(atual, fonte))
+			const indicacoes = indicacoesPara(
+				atual,
+				atividadesVisiveis(atual, fonte),
+			)
 			const porTipo = Object.fromEntries(
 				TIPOS_INDICACAO.map((tipo) => [tipo, 0]),
 			) as Record<TipoIndicacao, number>
@@ -1431,7 +1540,7 @@ export function criarBacklogStore(opcoes: BacklogStoreOpcoes): BacklogStore {
 			const fonte = opcoes.fonteEquipe()
 			const atividades = atividadesVisiveis(atual, fonte)
 			return filtrarIndicacoes(
-				indicacoesPara(atividades),
+				indicacoesPara(atual, atividades),
 				atividades,
 				filtros,
 			)

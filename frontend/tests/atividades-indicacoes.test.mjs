@@ -34,6 +34,9 @@ const { ErroPermissao } = await loadModule('/src/services/atividades/erros.ts')
 const { ROTULOS_TIPO_INDICACAO } = await loadModule(
 	'/src/services/atividades/tipos.ts',
 )
+const { calcularIndicacoes } = await loadModule(
+	'/src/services/atividades/indicacoesRegras.ts',
+)
 const { destinoDaIndicacao } = await loadModule(
 	'/src/components/pages/atividades/indicacoes/utils.ts',
 )
@@ -177,14 +180,66 @@ test('o filtro por tipo e o escopo do perfil chegam pelo contrato', () => {
 		daElisa.every((item) => idsBruno.has(item.id)),
 		'o escopo só reduz a lista',
 	)
-	assert.deepEqual(tipos(daElisa), ['atraso', 'data-final', 'pouco-progresso'])
+	assert.deepEqual(tipos(daElisa), [
+		'atraso',
+		'data-final',
+		'pouco-progresso',
+	])
 
-	// Líder consulta outros Subsistemas; Membro de Subsistema inativo só vê a Sprint.
+	// Líder consulta outros Subsistemas; sem atividade visível, não há metadado de Sprint.
 	assert.equal(store.listarIndicacoes(diego, {}).length, daBruno.length)
-	assert.deepEqual(
-		store.listarIndicacoes(carla, {}).map((item) => item.tipo),
-		['data-final'],
-	)
+	assert.deepEqual(store.listarIndicacoes(carla, {}), [])
+})
+
+test('transferência no encerramento da Sprint persiste no histórico da Atividade', () => {
+	const atividade = {
+		id: 'atv-1',
+		titulo: 'Revisar suspensão',
+		estado: 'nao-iniciada',
+		prazo: null,
+		arquivada: false,
+		responsaveis: [],
+		historico: [],
+		alocacao: null,
+		sprint: null,
+	}
+	const sprints = [
+		{
+			id: 'spr-a',
+			nome: 'Sprint A',
+			situacao: 'encerrada',
+			inicioPlanejado: '2026-10-01',
+			fimPlanejado: '2026-10-14',
+		},
+		{
+			id: 'spr-b',
+			nome: 'Sprint B',
+			situacao: 'planejada',
+			inicioPlanejado: '2026-10-15',
+			fimPlanejado: '2026-10-28',
+		},
+	]
+	const indicacoes = calcularIndicacoes({
+		atividades: [atividade],
+		sprints,
+		alocacoes: [
+			{
+				id: 'aloc-a',
+				atividadeId: atividade.id,
+				sprintId: 'spr-a',
+				fechamento: {
+					contexto: 'encerramento-sprint',
+					destino: { tipo: 'sprint', sprintId: 'spr-b' },
+					em: '2026-10-14T18:00:00.000Z',
+				},
+			},
+		],
+		hoje: '2026-12-01',
+	})
+
+	assert.equal(indicacoes.length, 1)
+	assert.equal(indicacoes[0].tipo, 'transferida')
+	assert.match(indicacoes[0].mensagem, /Sprint A para a Sprint B/)
 })
 
 test('sem identidade a consulta é recusada e a falha simulada chega à tela', () => {
@@ -236,8 +291,7 @@ test('a retirada para o Backlog leva o sinal da atividade junto', () => {
 })
 
 const BADGE = '/src/components/pages/atividades/indicacoes/IndicacaoBadge.tsx'
-const SINAIS =
-	'/src/components/pages/atividades/indicacoes/IndicacaoSinais.tsx'
+const SINAIS = '/src/components/pages/atividades/indicacoes/IndicacaoSinais.tsx'
 const ASSUNTO =
 	'/src/components/pages/atividades/indicacoes/IndicacoesDoAssunto.tsx'
 const COLUNAS = '/src/components/pages/atividades/quadro/QuadroColunas.tsx'
@@ -307,7 +361,12 @@ function atividadeNoQuadro(overrides) {
 		descricao: 'Atividade compartilhada entre Chassi e Projeto.',
 		subsistemaIds: ['chassi'],
 		responsaveis: [
-			{ id: 'diego', nome: 'Diego Moraes', subsistemaId: 'chassi', ativo: true },
+			{
+				id: 'diego',
+				nome: 'Diego Moraes',
+				subsistemaId: 'chassi',
+				ativo: true,
+			},
 		],
 		prazo: '2026-11-30',
 		estimativa: 13,
@@ -352,13 +411,17 @@ test('o cartão do quadro mostra o selo só da própria atividade', async () => 
 		onAbrir: () => {},
 	})
 	const semSinais = await renderComponent(COLUNAS, 'QuadroColunas', {
-		atividades: [atividadeNoQuadro({ id: 'atv-9', titulo: 'Instalar telemetria' })],
+		atividades: [
+			atividadeNoQuadro({ id: 'atv-9', titulo: 'Instalar telemetria' }),
+		],
 		subsistemas: [{ id: 'chassi', nome: 'Chassi' }],
 		onAbrir: () => {},
 	})
 
 	assert.equal([...html.matchAll(/data-tipo="atraso"/g)].length, 1)
-	assert.ok(html.indexOf('data-tipo="atraso"') > html.indexOf('Fixar carenagem'))
+	assert.ok(
+		html.indexOf('data-tipo="atraso"') > html.indexOf('Fixar carenagem'),
+	)
 	assert.match(semSinais, /Colunas do quadro de atividades/)
 	assert.ok(!semSinais.includes('data-tipo='), 'sem indicação, sem selo')
 })
@@ -368,10 +431,10 @@ test('o painel resolve cada indicação no contexto onde ela se ajusta', () => {
 		to: '/app/atividades/quadro',
 		rotulo: 'Ver atividade',
 	})
-	assert.deepEqual(
-		destinoDaIndicacao(badge({ sprintId: undefined })),
-		{ to: '/app/atividades/backlog', rotulo: 'Ver atividade' },
-	)
+	assert.deepEqual(destinoDaIndicacao(badge({ sprintId: undefined })), {
+		to: '/app/atividades/backlog',
+		rotulo: 'Ver atividade',
+	})
 	assert.deepEqual(
 		destinoDaIndicacao(
 			badge({

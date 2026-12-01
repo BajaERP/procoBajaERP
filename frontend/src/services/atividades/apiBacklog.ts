@@ -13,6 +13,7 @@ import type {
 	FiltrosBacklog,
 	NovaAtividade,
 	OpcoesBacklog,
+	Prioridade,
 	RegistroAndamento,
 	ResultadoAlocacao,
 	SituacaoSprint,
@@ -49,6 +50,7 @@ export interface ApiAtividade {
 	subsistemas: ApiResumo[]
 	responsaveis: ApiResponsavel[]
 	prazo: string | null
+	prioridade?: Prioridade | null
 	estimativa: number | null
 	arquivada: boolean
 	arquivamento: ApiArquivamento | null
@@ -126,6 +128,7 @@ export function mapAtividade(value: ApiAtividade): Atividade {
 		subsistemaIds: value.subsistemas.map((item) => String(item.id)),
 		responsaveis: value.responsaveis.map(mapResponsavel),
 		prazo: value.prazo ?? null,
+		prioridade: value.prioridade ?? 'MEDIA',
 		estimativa: (value.estimativa as Estimativa | null) ?? null,
 		arquivada: value.arquivada,
 		arquivamento: value.arquivamento
@@ -273,6 +276,7 @@ export const apiBacklogService: BacklogService = {
 						subsistemaIds: entrada.subsistemaIds.map(id),
 						responsavelIds: (entrada.responsavelIds ?? []).map(id),
 						prazo: entrada.prazo ?? null,
+						prioridade: entrada.prioridade ?? 'MEDIA',
 						estimativa: entrada.estimativa ?? null,
 					},
 				}),
@@ -295,6 +299,8 @@ export const apiBacklogService: BacklogService = {
 			if (alteracoes.responsavelIds !== undefined)
 				body.responsavelIds = alteracoes.responsavelIds.map(id)
 			if (alteracoes.prazo !== undefined) body.prazo = alteracoes.prazo
+			if (alteracoes.prioridade !== undefined)
+				body.prioridade = alteracoes.prioridade
 			if (alteracoes.estimativa !== undefined)
 				body.estimativa = alteracoes.estimativa
 			return mapAtividade(
