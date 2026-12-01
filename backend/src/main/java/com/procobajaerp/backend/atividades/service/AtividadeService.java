@@ -31,6 +31,7 @@ import com.procobajaerp.backend.atividades.domain.TipoEntradaSprint;
 import com.procobajaerp.backend.atividades.domain.VisaoAtividades;
 import com.procobajaerp.backend.atividades.dto.AlertasAtividadeResumo;
 import com.procobajaerp.backend.atividades.dto.AlocacaoAtualResumo;
+import com.procobajaerp.backend.atividades.dto.AlterarStatusAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.ArquivarAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.ArquivamentoResumo;
 import com.procobajaerp.backend.atividades.dto.AtividadeDetalheResposta;
@@ -44,6 +45,7 @@ import com.procobajaerp.backend.atividades.dto.HistoricoAtividadeResposta.ItemAl
 import com.procobajaerp.backend.atividades.dto.HistoricoAtividadeResposta.ItemAndamento;
 import com.procobajaerp.backend.atividades.dto.HistoricoAtividadeResposta.ItemPlanejamento;
 import com.procobajaerp.backend.atividades.dto.OpcoesAtividadesResposta;
+import com.procobajaerp.backend.atividades.dto.ReabrirAtividadeRequisicao;
 import com.procobajaerp.backend.atividades.dto.ResponsavelResumo;
 import com.procobajaerp.backend.atividades.dto.SprintResumo;
 import com.procobajaerp.backend.atividades.dto.SubsistemaAtividadeResumo;
@@ -329,6 +331,59 @@ public class AtividadeService {
         }
         atividade.arquivar(ator, motivo, agora);
         return detalhe(ator, atividade, passagens);
+    }
+
+    /** Iniciar, pausar, retomar ou concluir, conforme o estado atual e o escopo do ator (#95). */
+    public AtividadeDetalheResposta alterarStatus(Long atorId, Long id, AlterarStatusAtividadeRequisicao dados) {
+        Usuario ator = equipe.buscarUsuarioCompleto(atorId);
+        Atividade atividade = travarVisivel(ator, id);
+        // Permissão antes do arquivamento, como em editar e arquivar: quem não tem escopo recebe 403, não 409.
+        if (!PoliticaAtividades.temEscopoDeAndamento(ator, atividade)) {
+            throw new AcessoNegadoException("Seu Perfil não permite alterar o andamento desta Atividade.");
+        }
+        if (atividade.isArquivada()) {
+            throw new ConflitoException("Esta Atividade está arquivada e não pode ter o andamento alterado.");
+        }
+        EstadoAtividade novo = dados.status();
+        if (!novo.ehEstadoDeTrabalho()) {
+            throw new RegraDeNegocioException(
+                    "NAO_CONCLUIDA representa apenas o resultado histórico em Sprints encerradas, não um estado de trabalho.",
+                    Map.of("erros", Map.of("status", "Escolha um estado de trabalho.")));
+        }
+        EstadoAtividade anterior = atividade.getStatus();
+        if (!anterior.transicoesDisponiveis().contains(novo)) {
+            throw new ConflitoException(
+                    "Não é possível passar de " + anterior + " para " + novo + ".",
+                    Map.of("codigo", "TRANSICAO_INVALIDA", "transicoesDisponiveis", anterior.transicoesDisponiveis()));
+        }
+
+        OffsetDateTime agora = OffsetDateTime.now();
+        atividade.alterarAndamento(novo, agora);
+        historicoStatus.save(new HistoricoStatusAtividade(
+                atividade, anterior, novo, ator, agora, MapeadoresAtividades.normalizarTexto(dados.observacao())));
+        return detalhe(ator, atividade, alocacoes.listarPorAtividade(atividade.getId()));
+    }
+
+    /** Volta uma Atividade concluída para Em andamento, com motivo, preservando os desfechos das Sprints (#95). */
+    public AtividadeDetalheResposta reabrir(Long atorId, Long id, ReabrirAtividadeRequisicao dados) {
+        Usuario ator = equipe.buscarUsuarioCompleto(atorId);
+        Atividade atividade = travarVisivel(ator, id);
+        if (!PoliticaAtividades.temEscopoDeReabertura(ator, atividade)) {
+            throw new AcessoNegadoException("Seu Perfil não permite reabrir esta Atividade.");
+        }
+        if (atividade.isArquivada()) {
+            throw new ConflitoException("Esta Atividade está arquivada e não pode ser reaberta.");
+        }
+        if (atividade.getStatus() != EstadoAtividade.CONCLUIDA) {
+            throw new ConflitoException("Só é possível reabrir uma Atividade concluída.",
+                    Map.of("codigo", "ATIVIDADE_NAO_CONCLUIDA"));
+        }
+
+        OffsetDateTime agora = OffsetDateTime.now();
+        atividade.reabrir(agora);
+        historicoStatus.save(new HistoricoStatusAtividade(
+                atividade, EstadoAtividade.CONCLUIDA, EstadoAtividade.EM_ANDAMENTO, ator, agora, dados.motivo().strip()));
+        return detalhe(ator, atividade, alocacoes.listarPorAtividade(atividade.getId()));
     }
 
     private List<SprintResumo> sprintsSelecionaveis(Usuario ator) {

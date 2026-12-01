@@ -70,9 +70,11 @@ public final class PoliticaAtividades {
     }
 
     public static boolean podeAlterarAndamento(Usuario ator, Atividade atividade) {
-        if (atividade.isArquivada()) {
-            return false;
-        }
+        return !atividade.isArquivada() && temEscopoDeAndamento(ator, atividade);
+    }
+
+    /** Se o Perfil alcança a Atividade para mudar o andamento, sem considerar o arquivamento. */
+    public static boolean temEscopoDeAndamento(Usuario ator, Atividade atividade) {
         return switch (ator.getPerfil()) {
             case CAPITAO_ADMIN, GESTOR -> true;
             case LIDER -> ator.getSubsistema() != null && atividade.envolveSubsistema(ator.getSubsistema().getId());
@@ -82,9 +84,11 @@ public final class PoliticaAtividades {
     }
 
     public static boolean podeReabrir(Usuario ator, Atividade atividade) {
-        if (atividade.isArquivada()) {
-            return false;
-        }
+        return !atividade.isArquivada() && temEscopoDeReabertura(ator, atividade);
+    }
+
+    /** Se o Perfil alcança a Atividade para reabri-la, sem considerar o arquivamento. */
+    public static boolean temEscopoDeReabertura(Usuario ator, Atividade atividade) {
         return switch (ator.getPerfil()) {
             case CAPITAO_ADMIN, GESTOR -> true;
             case LIDER -> ator.getSubsistema() != null
