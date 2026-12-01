@@ -31,6 +31,8 @@ public interface AlocacaoSprintRepository extends JpaRepository<AlocacaoSprint, 
     @Query("""
             select al from AlocacaoSprint al
             join fetch al.sprint
+            left join fetch al.transferidaPor
+            left join fetch al.encerradaPor
             where al.atividade.id in :atividadeIds
             order by al.entradaEm asc, al.id asc
             """)

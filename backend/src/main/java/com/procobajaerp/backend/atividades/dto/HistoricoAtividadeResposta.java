@@ -43,7 +43,10 @@ public record HistoricoAtividadeResposta(
             EstadoAtividade estadoNoEncerramento,
             boolean retiradaAntesEncerramento,
             Resumo transferidaPor,
+            String motivoEntrada,
             Resumo encerradaPor,
-            String motivoTransferencia) {
+            String motivoRetirada,
+            String motivoTransferencia,
+            DestinoPassagemResumo destino) {
     }
 }

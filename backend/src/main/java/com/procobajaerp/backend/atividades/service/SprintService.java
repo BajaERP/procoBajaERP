@@ -368,10 +368,13 @@ public class SprintService {
         if (atividade.getStatus() == EstadoAtividade.CONCLUIDA) {
             throw new ConflitoException("Atividades concluídas não podem ser retiradas da Sprint.");
         }
+        if (destinoSprint != null) {
+            validarRequisitosDeAlocacao(atividade);
+        }
 
         String motivo = dados.motivo().strip();
         OffsetDateTime agora = OffsetDateTime.now();
-        aberta.retirarAntesDoEncerramento(ator, motivo, destinoSprint != null ? ator : null, agora);
+        aberta.retirarAntesDoEncerramento(ator, motivo, agora);
         // Fecha a passagem anterior antes de abrir outra para respeitar ux_atividades_sprints_uma_aberta.
         alocacoes.flush();
 
@@ -383,6 +386,8 @@ public class SprintService {
         }
 
         List<AlocacaoSprint> historicoAtividade = alocacoes.listarPorAtividade(atividadeId);
+        Map<Long, AlocacaoSprint> porId = historicoAtividade.stream()
+                .collect(Collectors.toMap(AlocacaoSprint::getId, Function.identity()));
         SprintResumo sprintOrigem = historicoAtividade.isEmpty()
                 ? SprintResumo.de(sprintAtual)
                 : SprintResumo.de(historicoAtividade.get(0).getSprint());
@@ -401,6 +406,8 @@ public class SprintService {
                 aberta.getOrigem(),
                 aberta.getTransferidaDaAlocacaoId(),
                 sprintOrigem,
+                MapeadoresAtividades.transferidaPorDaPassagem(aberta, porId),
+                MapeadoresAtividades.motivoEntradaDaPassagem(aberta, porId),
                 aberta.getDesfecho(),
                 aberta.getEstadoNoEncerramento(),
                 atividade.getStatus(),
@@ -578,6 +585,22 @@ public class SprintService {
                                     + ") deve estar na situação PLANEJADA.");
                     continue;
                 }
+                Atividade atividade = pendentePorAtividade.get(atvId).getAtividade();
+                LocalDate prazoEfetivo = item.novoPrazo() != null ? item.novoPrazo() : atividade.getPrazo();
+                List<RequisitoAlocacaoPendente> faltantes = requisitosPendentes(atividade, prazoEfetivo);
+                if (!faltantes.isEmpty()) {
+                    String resumoFaltantes = faltantes.stream().map(Enum::name).collect(Collectors.joining(", "));
+                    String motivo = "A Atividade não atende aos requisitos mínimos para transferência para Sprint ("
+                            + resumoFaltantes + ").";
+                    pendenciasInvalidas.add(Map.of(
+                            "atividadeId", atvId,
+                            "motivo", motivo,
+                            "requisitosFaltantes", List.copyOf(faltantes)));
+                    erros.putIfAbsent("destinosPendencias[" + atvId + "]",
+                            "A Atividade não atende aos requisitos mínimos para transferência ("
+                                    + resumoFaltantes + "); complete os requisitos ou envie para o Backlog.");
+                    continue;
+                }
             }
             destinoPorAtividade.put(atvId, item);
         }
@@ -609,6 +632,7 @@ public class SprintService {
     }
 
     private ResultadoSprintResposta montarResultado(Sprint sprint, List<AlocacaoSprint> passagensVisiveis) {
+        Map<Long, AlocacaoSprint> porId = new HashMap<>();
         Map<Long, AlocacaoSprint> destinoPorOrigemId = new HashMap<>();
         Map<Long, SprintResumo> sprintOrigemPorAtividade = new HashMap<>();
         Map<Long, OffsetDateTime> ultimaReaberturaPorAtividade = new HashMap<>();
@@ -621,9 +645,10 @@ public class SprintService {
             Set<Long> atividadeIds = passagensVisiveis.stream()
                     .map(al -> al.getAtividade().getId())
                     .collect(Collectors.toCollection(LinkedHashSet::new));
-            alocacoes.listarPorAtividades(atividadeIds)
-                    .forEach(al -> sprintOrigemPorAtividade.putIfAbsent(
-                            al.getAtividade().getId(), SprintResumo.de(al.getSprint())));
+            alocacoes.listarPorAtividades(atividadeIds).forEach(al -> {
+                porId.put(al.getId(), al);
+                sprintOrigemPorAtividade.putIfAbsent(al.getAtividade().getId(), SprintResumo.de(al.getSprint()));
+            });
             historicoStatus.listarReaberturasPorAtividades(atividadeIds, EstadoAtividade.CONCLUIDA)
                     .forEach(h -> ultimaReaberturaPorAtividade.merge(
                             h.getAtividade().getId(), h.getAlteradoEm(), (a, b) -> a.isAfter(b) ? a : b));
@@ -638,6 +663,8 @@ public class SprintService {
             Atividade atividade = passagem.getAtividade();
             SprintResumo sprintOrigem = sprintOrigemPorAtividade.getOrDefault(
                     atividade.getId(), SprintResumo.de(passagem.getSprint()));
+            Resumo transferidaPor = MapeadoresAtividades.transferidaPorDaPassagem(passagem, porId);
+            String motivoEntrada = MapeadoresAtividades.motivoEntradaDaPassagem(passagem, porId);
             DesfechoAlocacao desfecho = passagem.getDesfecho();
 
             switch (desfecho) {
@@ -648,27 +675,27 @@ public class SprintService {
                                     && ultimaReabertura.isAfter(passagem.getSaidaEm()));
                     concluidas.add(new ItemResultadoPassagem(
                             passagem.getId(), atividade.getId(), atividade.getTitulo(), passagem.getOrigem(),
-                            passagem.getTransferidaDaAlocacaoId(), sprintOrigem, desfecho,
-                            passagem.getEstadoNoEncerramento(), atividade.getStatus(), reaberta,
+                            passagem.getTransferidaDaAlocacaoId(), sprintOrigem, transferidaPor, motivoEntrada,
+                            desfecho, passagem.getEstadoNoEncerramento(), atividade.getStatus(), reaberta,
                             atividade.getPrazo(), passagem.getEntradaEm(), passagem.getSaidaEm(), null));
                 }
                 case NAO_CONCLUIDA -> naoConcluidas.add(new ItemResultadoPassagem(
                         passagem.getId(), atividade.getId(), atividade.getTitulo(), passagem.getOrigem(),
-                        passagem.getTransferidaDaAlocacaoId(), sprintOrigem, desfecho,
-                        passagem.getEstadoNoEncerramento(), atividade.getStatus(), false,
+                        passagem.getTransferidaDaAlocacaoId(), sprintOrigem, transferidaPor, motivoEntrada,
+                        desfecho, passagem.getEstadoNoEncerramento(), atividade.getStatus(), false,
                         atividade.getPrazo(), passagem.getEntradaEm(), passagem.getSaidaEm(),
                         resolverDestino(destinoPorOrigemId.get(passagem.getId()))));
                 case RETIRADA -> retiradas.add(new ItemResultadoRetirada(
                         passagem.getId(), atividade.getId(), atividade.getTitulo(), passagem.getOrigem(),
-                        passagem.getTransferidaDaAlocacaoId(), sprintOrigem, desfecho,
-                        passagem.getEstadoNoEncerramento(), atividade.getStatus(), false,
+                        passagem.getTransferidaDaAlocacaoId(), sprintOrigem, transferidaPor, motivoEntrada,
+                        desfecho, passagem.getEstadoNoEncerramento(), atividade.getStatus(), false,
                         atividade.getPrazo(), passagem.getEntradaEm(), passagem.getSaidaEm(),
                         Resumo.de(passagem.getEncerradaPor()), passagem.getMotivoTransferencia(),
                         resolverDestino(destinoPorOrigemId.get(passagem.getId()))));
                 case ALOCADA -> emAberto.add(new ItemResultadoPassagem(
                         passagem.getId(), atividade.getId(), atividade.getTitulo(), passagem.getOrigem(),
-                        passagem.getTransferidaDaAlocacaoId(), sprintOrigem, desfecho,
-                        passagem.getEstadoNoEncerramento(), atividade.getStatus(), false,
+                        passagem.getTransferidaDaAlocacaoId(), sprintOrigem, transferidaPor, motivoEntrada,
+                        desfecho, passagem.getEstadoNoEncerramento(), atividade.getStatus(), false,
                         atividade.getPrazo(), passagem.getEntradaEm(), passagem.getSaidaEm(), null));
             }
         }
@@ -706,27 +733,38 @@ public class SprintService {
         }
     }
 
-    private static void validarRequisitosDeAlocacao(Atividade atividade) {
+    private static List<RequisitoAlocacaoPendente> requisitosPendentes(Atividade atividade, LocalDate prazoEfetivo) {
         List<RequisitoAlocacaoPendente> faltantes = new ArrayList<>();
-        Map<String, String> erros = new LinkedHashMap<>();
-        if (atividade.getPrazo() == null) {
+        if (prazoEfetivo == null) {
             faltantes.add(RequisitoAlocacaoPendente.PRAZO);
-            erros.put("prazo", "Defina um prazo antes de alocar a Atividade em uma Sprint.");
         }
         if (!EstimativaFibonacci.ehValida(atividade.getEstimativaFibonacci())) {
             faltantes.add(RequisitoAlocacaoPendente.ESTIMATIVA);
-            erros.put("estimativaFibonacci",
-                    "Defina uma Estimativa Fibonacci válida (1, 2, 3, 5, 8, 13 ou 21) antes de alocar.");
         }
         if (!atividade.temResponsavelAtivo()) {
             faltantes.add(RequisitoAlocacaoPendente.RESPONSAVEL_ATIVO);
-            erros.put("responsavelIds", "Atribua pelo menos um Responsável ativo antes de alocar.");
         }
-        if (!faltantes.isEmpty()) {
-            throw new RegraDeNegocioException(
-                    "A Atividade não atende aos requisitos mínimos para alocação em Sprint.",
-                    Map.of("requisitosFaltantes", List.copyOf(faltantes), "erros", erros));
+        return faltantes;
+    }
+
+    private static void validarRequisitosDeAlocacao(Atividade atividade) {
+        List<RequisitoAlocacaoPendente> faltantes = requisitosPendentes(atividade, atividade.getPrazo());
+        if (faltantes.isEmpty()) {
+            return;
         }
+        Map<String, String> erros = new LinkedHashMap<>();
+        for (RequisitoAlocacaoPendente req : faltantes) {
+            switch (req) {
+                case PRAZO -> erros.put("prazo", "Defina um prazo antes de alocar a Atividade em uma Sprint.");
+                case ESTIMATIVA -> erros.put("estimativaFibonacci",
+                        "Defina uma Estimativa Fibonacci válida (1, 2, 3, 5, 8, 13 ou 21) antes de alocar.");
+                case RESPONSAVEL_ATIVO ->
+                    erros.put("responsavelIds", "Atribua pelo menos um Responsável ativo antes de alocar.");
+            }
+        }
+        throw new RegraDeNegocioException(
+                "A Atividade não atende aos requisitos mínimos para alocação em Sprint.",
+                Map.of("requisitosFaltantes", List.copyOf(faltantes), "erros", erros));
     }
 
     private static SprintResumoDetalhadoResposta resumoDetalhado(Usuario ator, Sprint sprint,
