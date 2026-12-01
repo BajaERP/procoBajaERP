@@ -114,7 +114,15 @@ export function Shell() {
 						auditoria: 'Histórico de auditoria',
 					} as Record<string, string>
 				)[subsegment]
-			: undefined
+			: segment === 'atividades'
+				? (
+						{
+							quadro: 'Quadro',
+							backlog: 'Backlog',
+							sprints: 'Sprints',
+						} as Record<string, string>
+					)[subsegment]
+				: undefined
 
 	const closeMobileNav = useCallback(() => {
 		setMobileNavOpen(false)
