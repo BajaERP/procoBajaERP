@@ -30,6 +30,7 @@ import com.procobajaerp.backend.eventos.domain.HistoricoRemarcacaoEvento;
 import com.procobajaerp.backend.eventos.domain.PoliticaEventos;
 import com.procobajaerp.backend.eventos.domain.ReuniaoDetalhe;
 import com.procobajaerp.backend.eventos.domain.SituacaoChamadaEvento;
+import com.procobajaerp.backend.eventos.domain.SituacaoEvento;
 import com.procobajaerp.backend.eventos.domain.StatusInscricaoCompeticao;
 import com.procobajaerp.backend.eventos.domain.TipoEvento;
 import com.procobajaerp.backend.eventos.domain.TipoLogistica;
@@ -127,6 +128,19 @@ public class EventoService {
             Long subsistemaId,
             boolean incluirCancelados,
             String busca) {
+        return listar(usuarioId, tipo, inicio, fim, subsistemaId, incluirCancelados, false, busca);
+    }
+
+    @Transactional(readOnly = true)
+    public AgendaEventosResposta listar(
+            Long usuarioId,
+            TipoEvento tipo,
+            LocalDate inicio,
+            LocalDate fim,
+            Long subsistemaId,
+            boolean incluirCancelados,
+            boolean apenasProximos,
+            String busca) {
         Usuario ator = buscarAtor(usuarioId);
         if (inicio != null && fim != null && fim.isBefore(inicio)) {
             throw new RegraDeNegocioException("A data final do filtro não pode ser anterior à data inicial.");
@@ -134,18 +148,30 @@ public class EventoService {
 
         OffsetDateTime agora = relogio.agora();
         LocalDate hoje = relogio.hoje();
-        OffsetDateTime inicioLimite = inicio == null
+        LocalDate inicioEfetivo = inicio;
+        LocalDate fimEfetivo = fim;
+        if (apenasProximos && inicioEfetivo == null && fimEfetivo == null) {
+            inicioEfetivo = hoje;
+            fimEfetivo = hoje.plusDays(30);
+        }
+        OffsetDateTime inicioLimite = inicioEfetivo == null
                 ? null
-                : inicio.atStartOfDay(CalendarioConfig.FUSO_DA_EQUIPE).toOffsetDateTime();
-        OffsetDateTime fimExclusivo = fim == null
+                : inicioEfetivo.atStartOfDay(CalendarioConfig.FUSO_DA_EQUIPE).toOffsetDateTime();
+        OffsetDateTime fimExclusivo = fimEfetivo == null
                 ? null
-                : fim.plusDays(1).atStartOfDay(CalendarioConfig.FUSO_DA_EQUIPE).toOffsetDateTime();
+                : fimEfetivo.plusDays(1).atStartOfDay(CalendarioConfig.FUSO_DA_EQUIPE).toOffsetDateTime();
         String termo = busca == null || busca.isBlank() ? null : busca.trim().toLowerCase(Locale.ROOT);
 
         List<Evento> candidatos = eventos.listarCompletos().stream()
                 .filter(e -> PoliticaEventos.podeVerEvento(ator, e))
                 .filter(e -> tipo == null || e.getTipo() == tipo)
-                .filter(e -> incluirCancelados || !e.isCancelado())
+                .filter(e -> {
+                    if (apenasProximos) {
+                        SituacaoEvento situacao = e.situacaoNo(agora);
+                        return situacao == SituacaoEvento.FUTURO || situacao == SituacaoEvento.EM_ANDAMENTO;
+                    }
+                    return incluirCancelados || !e.isCancelado();
+                })
                 .filter(e -> inicioLimite == null || !(e.getFimEm() != null ? e.getFimEm() : e.getInicioEm()).isBefore(inicioLimite))
                 .filter(e -> fimExclusivo == null || e.getInicioEm().isBefore(fimExclusivo))
                 .filter(e -> termo == null || contemTermo(e, termo))
@@ -663,7 +689,8 @@ public class EventoService {
                 reuniao != null && reuniao.isSemanal(),
                 reuniao != null && reuniao.isDosGestores(),
                 subsistemasReuniao,
-                capacidadesEvento(ator, evento, reuniao, competicao, listaResponsaveis, hoje));
+                capacidadesEvento(ator, evento, reuniao, competicao, listaResponsaveis, hoje),
+                "/eventos/" + evento.getId());
     }
 
     private static ReuniaoEventoResposta resumoReuniao(ReuniaoDetalhe reuniao) {
