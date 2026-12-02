@@ -17,6 +17,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -29,6 +30,7 @@ import com.procobajaerp.backend.equipe.domain.Ra;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+@TestPropertySource(properties = "procobaja.drive.modo=memoria")
 public abstract class TesteDeIntegracao {
 
     protected static final String SENHA = "senha-de-teste";

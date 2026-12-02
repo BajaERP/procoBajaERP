@@ -7,17 +7,12 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
-
 import com.procobajaerp.backend.documentacao.domain.ConfidencialidadeDocumento;
 import com.procobajaerp.backend.documentacao.service.RelogioDocumentos;
 
 /**
  * Implementação em memória de {@link DriveArmazenamentoPort} para testes automatizados e execução isolada.
  */
-@Component
-@ConditionalOnProperty(name = "procobaja.drive.modo", havingValue = "memoria", matchIfMissing = true)
 public class DriveEmMemoriaAdapter implements DriveArmazenamentoPort {
 
     private final RelogioDocumentos relogio;
