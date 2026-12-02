@@ -52,7 +52,10 @@ public abstract class TesteDeIntegracao {
     @BeforeEach
     void esvaziarTabelasDaEquipe() {
         jdbc.execute("""
-                TRUNCATE historico_planejamento_atividades, historico_status_atividades, atividades_sprints,
+                TRUNCATE historico_operacoes_documentos, solicitacoes_exclusao_documentos, versoes_documentos,
+                    documentos_acessos_subsistemas, documentos_subsistemas, documentos_atividades,
+                    documentos_eventos, documentos_compras, documentos, categorias_documentos,
+                    historico_planejamento_atividades, historico_status_atividades, atividades_sprints,
                     atividades_responsaveis, atividades_subsistemas, atividades, sprints,
                     logs_auditoria, subsistemas, usuarios RESTART IDENTITY CASCADE""");
         jdbc.update("INSERT INTO subsistemas (nome, descricao) VALUES ('Financeiro', 'Gestão administrativa e financeira da equipe.')");
