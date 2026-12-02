@@ -45,6 +45,7 @@ import com.procobajaerp.backend.financeiro.dto.MovimentacaoResposta;
 import com.procobajaerp.backend.financeiro.dto.OrcamentoResposta;
 import com.procobajaerp.backend.financeiro.dto.PrevisaoVinculadaResumo;
 import com.procobajaerp.backend.financeiro.dto.RegistrarPagamentoCompraRequisicao;
+import com.procobajaerp.backend.financeiro.dto.RegistrarReembolsoRequisicao;
 import com.procobajaerp.backend.financeiro.dto.SubsistemaFinanceiroResumo;
 import com.procobajaerp.backend.financeiro.repository.CompraRepository;
 import com.procobajaerp.backend.financeiro.repository.HistoricoSolicitacaoCompraRepository;
@@ -387,6 +388,105 @@ public class CompraService {
                         previsoes.flush();
                     }
                 });
+
+        return montarDetalhe(compra, solicitacao);
+    }
+
+    public CompraDetalheResposta cancelarPagamento(Long atorId, Long compraId,
+            CancelarRegistroFinanceiroRequisicao dados) {
+        Usuario ator = exigirFinanceiro(atorId);
+        Compra compra = compras.travar(compraId)
+                .orElseThrow(() -> new NaoEncontradoException("Compra não encontrada."));
+        SolicitacaoCompra solicitacao = solicitacoes.travar(compra.getSolicitacaoId())
+                .orElseThrow(() -> new NaoEncontradoException("Solicitação da Compra não encontrada."));
+
+        MovimentacaoFinanceira pagamentoAtivo = movimentacoes.buscarAtivaDaCompra(compraId).orElse(null);
+        if (solicitacao.getStatus() != StatusCompra.REALIZADA_PAGA || pagamentoAtivo == null) {
+            throw new ConflitoException(
+                    "Esta Compra não possui Pagamento ativo para correção.",
+                    Map.of("statusAtual", solicitacao.getStatus().name()));
+        }
+
+        boolean temReembolsoAtivo = movimentacoes.listarReembolsosDaCompra(compraId).stream()
+                .anyMatch(m -> m.getSituacao() == SituacaoMovimentacao.ATIVA);
+        if (temReembolsoAtivo) {
+            throw new ConflitoException(
+                    "Esta Compra possui Reembolsos ativos vinculados. Cancele os Reembolsos antes de cancelar o Pagamento original.",
+                    Map.of("codigo", "REEMBOLSO_ATIVO_EXISTENTE"));
+        }
+
+        OffsetDateTime agora = OffsetDateTime.now();
+        String motivo = dados.motivo().strip();
+        previsoes.findByMovimentacaoEfetivaId(pagamentoAtivo.getId()).ifPresent(prev -> {
+            prev.reabrirPendente(agora);
+            previsoes.flush();
+        });
+
+        pagamentoAtivo.cancelar(ator, agora, motivo);
+        movimentacoes.flush();
+
+        compra.estornarPagamento();
+        compras.flush();
+
+        solicitacao.atualizarStatus(StatusCompra.APROVADA, agora);
+        historicos.saveAndFlush(new HistoricoSolicitacaoCompra(
+                solicitacao.getId(), compra.getRevisaoAprovada(), StatusCompra.REALIZADA_PAGA, StatusCompra.APROVADA,
+                motivo, ator, agora));
+
+        return montarDetalhe(compra, solicitacao);
+    }
+
+    public CompraDetalheResposta registrarReembolso(Long atorId, Long compraId, RegistrarReembolsoRequisicao dados) {
+        Usuario ator = exigirFinanceiro(atorId);
+        Compra compra = compras.travar(compraId)
+                .orElseThrow(() -> new NaoEncontradoException("Compra não encontrada."));
+        SolicitacaoCompra solicitacao = solicitacoes.travar(compra.getSolicitacaoId())
+                .orElseThrow(() -> new NaoEncontradoException("Solicitação da Compra não encontrada."));
+
+        MovimentacaoFinanceira pagamentoAtivo = movimentacoes.buscarAtivaDaCompra(compraId).orElse(null);
+        if (solicitacao.getStatus() != StatusCompra.REALIZADA_PAGA || pagamentoAtivo == null) {
+            throw new ConflitoException(
+                    "Reembolso só pode ser registrado para Compra paga com Saída ativa.",
+                    Map.of("statusAtual", solicitacao.getStatus().name()));
+        }
+
+        CategoriaFinanceira categoria = caixa.exigirCategoriaAtivaCompativel(dados.categoriaId(),
+                TipoMovimentacao.ENTRADA);
+        long valorPago = ValoresBrl.paraCentavos(pagamentoAtivo.getValor());
+        long jaReembolsado = movimentacoes.listarReembolsosDaCompra(compraId).stream()
+                .filter(m -> m.getSituacao() == SituacaoMovimentacao.ATIVA)
+                .mapToLong(m -> ValoresBrl.paraCentavos(m.getValor()))
+                .sum();
+        long limiteDisponivel = Math.max(0L, valorPago - jaReembolsado);
+        long valorInformado = dados.valorCentavos();
+
+        if (jaReembolsado + valorInformado > valorPago) {
+            throw new RegraDeNegocioException(
+                    "A soma dos Reembolsos (" + ValoresBrl.formatarBrl(jaReembolsado + valorInformado)
+                            + ") excede o valor efetivamente pago na Compra (" + ValoresBrl.formatarBrl(valorPago)
+                            + ").",
+                    Map.of(
+                            "codigo", "REEMBOLSO_EXCEDE_VALOR_PAGO",
+                            "valorEfetivoPagoCentavos", valorPago,
+                            "totalJaReembolsadoCentavos", jaReembolsado,
+                            "limiteDisponivelCentavos", limiteDisponivel,
+                            "valorInformadoCentavos", valorInformado,
+                            "erros", Map.of("valorCentavos", "O limite disponível para Reembolso nesta Compra é "
+                                    + ValoresBrl.formatarBrl(limiteDisponivel) + ".")));
+        }
+
+        RevisaoSolicitacaoCompra revAprovada = buscarRevisaoAprovada(compra);
+        movimentacoes.saveAndFlush(new MovimentacaoFinanceira(
+                TipoMovimentacao.ENTRADA,
+                categoria,
+                ValoresBrl.deCentavos(valorInformado),
+                dados.descricao().strip(),
+                dados.dataMovimentacao(),
+                null,
+                compra.getId(),
+                revAprovada.getEvento(),
+                ator,
+                OffsetDateTime.now()));
 
         return montarDetalhe(compra, solicitacao);
     }

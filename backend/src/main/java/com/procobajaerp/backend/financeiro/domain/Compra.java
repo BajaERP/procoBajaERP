@@ -69,6 +69,11 @@ public class Compra {
         }
     }
 
+    public void estornarPagamento() {
+        this.realizadaEm = null;
+        this.referenciaPagamento = null;
+    }
+
     public Long getId() {
         return id;
     }
