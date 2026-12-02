@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.procobajaerp.backend.eventos.domain.TipoEvento;
 import com.procobajaerp.backend.eventos.dto.AgendaEventosResposta;
+import com.procobajaerp.backend.eventos.dto.DesignarResponsaveisChamadaRequisicao;
 import com.procobajaerp.backend.eventos.dto.EventoDetalheResposta;
 import com.procobajaerp.backend.eventos.dto.OpcoesEventosResposta;
 import com.procobajaerp.backend.eventos.dto.SalvarEventoRequisicao;
@@ -73,5 +74,13 @@ public class EventoController {
             @PathVariable Long id,
             @Valid @RequestBody SalvarEventoRequisicao requisicao) {
         return eventos.editar(eu.getId(), id, requisicao);
+    }
+
+    @PutMapping("/{id}/responsavel-chamada")
+    public EventoDetalheResposta designarResponsaveisChamada(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long id,
+            @Valid @RequestBody DesignarResponsaveisChamadaRequisicao requisicao) {
+        return eventos.designarResponsaveisChamada(eu.getId(), id, requisicao);
     }
 }
