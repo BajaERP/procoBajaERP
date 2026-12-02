@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.procobajaerp.backend.governanca.domain.SituacaoVigencia;
+import com.procobajaerp.backend.governanca.dto.AcompanhamentoVersaoResposta;
 import com.procobajaerp.backend.governanca.dto.AtualizarRascunhoGovernancaRequisicao;
 import com.procobajaerp.backend.governanca.dto.ComprovanteAceiteResposta;
 import com.procobajaerp.backend.governanca.dto.CriarDocumentoGovernancaRequisicao;
@@ -175,5 +176,12 @@ public class GovernancaController {
     public List<ComprovanteAceiteResposta> meusAceites(
             @AuthenticationPrincipal UsuarioAutenticado sessao) {
         return aceites.meusAceites(sessao.getId());
+    }
+
+    @GetMapping("/versoes/{id}/acompanhamento")
+    public AcompanhamentoVersaoResposta acompanharVersao(
+            @AuthenticationPrincipal UsuarioAutenticado sessao,
+            @PathVariable Long id) {
+        return aceites.acompanharVersao(sessao.getId(), id);
     }
 }
