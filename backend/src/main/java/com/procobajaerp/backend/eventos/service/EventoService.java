@@ -1,5 +1,6 @@
 package com.procobajaerp.backend.eventos.service;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Collection;
@@ -9,6 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -24,11 +26,13 @@ import com.procobajaerp.backend.equipe.repository.UsuarioRepository;
 import com.procobajaerp.backend.eventos.domain.CompeticaoDetalhe;
 import com.procobajaerp.backend.eventos.domain.Evento;
 import com.procobajaerp.backend.eventos.domain.EventoResponsavel;
+import com.procobajaerp.backend.eventos.domain.HistoricoRemarcacaoEvento;
 import com.procobajaerp.backend.eventos.domain.PoliticaEventos;
 import com.procobajaerp.backend.eventos.domain.ReuniaoDetalhe;
 import com.procobajaerp.backend.eventos.domain.SituacaoChamadaEvento;
 import com.procobajaerp.backend.eventos.domain.TipoEvento;
 import com.procobajaerp.backend.eventos.dto.AgendaEventosResposta;
+import com.procobajaerp.backend.eventos.dto.CancelarEventoRequisicao;
 import com.procobajaerp.backend.eventos.dto.CapacidadesEventoResposta;
 import com.procobajaerp.backend.eventos.dto.CapacidadesModuloEventosResposta;
 import com.procobajaerp.backend.eventos.dto.CompeticaoEventoRequisicao;
@@ -37,13 +41,16 @@ import com.procobajaerp.backend.eventos.dto.DesignarResponsaveisChamadaRequisica
 import com.procobajaerp.backend.eventos.dto.EventoDetalheResposta;
 import com.procobajaerp.backend.eventos.dto.EventoResponsavelResposta;
 import com.procobajaerp.backend.eventos.dto.EventoResumoResposta;
+import com.procobajaerp.backend.eventos.dto.HistoricoRemarcacaoEventoResposta;
 import com.procobajaerp.backend.eventos.dto.OpcoesEventosResposta;
+import com.procobajaerp.backend.eventos.dto.RemarcarEventoRequisicao;
 import com.procobajaerp.backend.eventos.dto.ReuniaoEventoRequisicao;
 import com.procobajaerp.backend.eventos.dto.ReuniaoEventoResposta;
 import com.procobajaerp.backend.eventos.dto.SalvarEventoRequisicao;
 import com.procobajaerp.backend.eventos.repository.CompeticaoDetalheRepository;
 import com.procobajaerp.backend.eventos.repository.EventoRepository;
 import com.procobajaerp.backend.eventos.repository.EventoResponsavelRepository;
+import com.procobajaerp.backend.eventos.repository.HistoricoRemarcacaoEventoRepository;
 import com.procobajaerp.backend.eventos.repository.ReuniaoDetalheRepository;
 import com.procobajaerp.backend.shared.AcessoNegadoException;
 import com.procobajaerp.backend.shared.CalendarioConfig;
@@ -57,6 +64,7 @@ public class EventoService {
     private final ReuniaoDetalheRepository reunioes;
     private final CompeticaoDetalheRepository competicoes;
     private final EventoResponsavelRepository responsaveis;
+    private final HistoricoRemarcacaoEventoRepository remarcacoes;
     private final UsuarioRepository usuarios;
     private final SubsistemaRepository subsistemas;
     private final RelogioEventos relogio;
@@ -67,6 +75,7 @@ public class EventoService {
             ReuniaoDetalheRepository reunioes,
             CompeticaoDetalheRepository competicoes,
             EventoResponsavelRepository responsaveis,
+            HistoricoRemarcacaoEventoRepository remarcacoes,
             UsuarioRepository usuarios,
             SubsistemaRepository subsistemas,
             RelogioEventos relogio,
@@ -75,6 +84,7 @@ public class EventoService {
         this.reunioes = reunioes;
         this.competicoes = competicoes;
         this.responsaveis = responsaveis;
+        this.remarcacoes = remarcacoes;
         this.usuarios = usuarios;
         this.subsistemas = subsistemas;
         this.relogio = relogio;
@@ -321,6 +331,79 @@ public class EventoService {
 
         responsaveis.flush();
         return montarDetalhe(evento, ator);
+    }
+
+    @Transactional
+    public EventoDetalheResposta remarcar(Long usuarioId, Long eventoId, RemarcarEventoRequisicao req) {
+        Usuario ator = buscarAtor(usuarioId);
+        Evento evento = buscarEventoGerenciavelNaoCancelado(
+                ator, eventoId, "Você não tem permissão para remarcar este evento.");
+
+        if (req.fimEm() != null && req.fimEm().isBefore(req.inicioEm())) {
+            throw new RegraDeNegocioException("A data de término não pode ser anterior à data de início.");
+        }
+        if (mesmoInstante(evento.getInicioEm(), req.inicioEm()) && mesmoInstante(evento.getFimEm(), req.fimEm())) {
+            throw new RegraDeNegocioException("Informe um novo horário diferente do atual para remarcar o evento.");
+        }
+
+        String motivoLimpo = normalizarTexto(req.motivo());
+        if (chamadas.situacaoChamada(evento.getId()) == SituacaoChamadaEvento.FINALIZADA && motivoLimpo == null) {
+            throw new RegraDeNegocioException(
+                    "Informe o motivo da remarcação após a chamada final do evento.");
+        }
+
+        remarcacoes.save(new HistoricoRemarcacaoEvento(
+                evento,
+                evento.getInicioEm(),
+                evento.getFimEm(),
+                req.inicioEm(),
+                req.fimEm(),
+                motivoLimpo,
+                ator,
+                relogio.agora()));
+        evento.remarcar(req.inicioEm(), req.fimEm());
+        return montarDetalhe(evento, ator);
+    }
+
+    @Transactional(readOnly = true)
+    public List<HistoricoRemarcacaoEventoResposta> listarRemarcacoes(Long usuarioId, Long eventoId) {
+        Usuario ator = buscarAtor(usuarioId);
+        Evento evento = buscarEventoVisivel(ator, eventoId);
+        return remarcacoes.listarPorEvento(evento.getId()).stream()
+                .map(h -> new HistoricoRemarcacaoEventoResposta(
+                        h.getId(),
+                        h.getInicioAnterior(),
+                        h.getFimAnterior(),
+                        h.getInicioNovo(),
+                        h.getFimNovo(),
+                        h.getMotivo(),
+                        new EventoDetalheResposta.AutorResumo(
+                                h.getAlteradoPor().getId(),
+                                h.getAlteradoPor().getNome()),
+                        h.getAlteradoEm()))
+                .toList();
+    }
+
+    @Transactional
+    public EventoDetalheResposta cancelar(Long usuarioId, Long eventoId, CancelarEventoRequisicao req) {
+        Usuario ator = buscarAtor(usuarioId);
+        Evento evento = buscarEventoGerenciavelNaoCancelado(
+                ator,
+                eventoId,
+                "Apenas Capitão, Gestor ou o Líder do único Subsistema participante pode cancelar este compromisso.");
+
+        String motivoLimpo = normalizarTexto(req.motivo());
+        if (motivoLimpo == null) {
+            throw new RegraDeNegocioException("Informe o motivo do cancelamento.");
+        }
+        evento.cancelar(ator, motivoLimpo, relogio.agora());
+        return montarDetalhe(evento, ator);
+    }
+
+    private static boolean mesmoInstante(OffsetDateTime a, OffsetDateTime b) {
+        Instant ia = a == null ? null : a.toInstant();
+        Instant ib = b == null ? null : b.toInstant();
+        return Objects.equals(ia, ib);
     }
 
     public Evento buscarEventoGerenciavelNaoCancelado(Usuario ator, Long eventoId, String mensagemPermissao) {

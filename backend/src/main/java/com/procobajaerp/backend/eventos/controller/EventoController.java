@@ -1,6 +1,7 @@
 package com.procobajaerp.backend.eventos.controller;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import jakarta.validation.Valid;
 
@@ -19,9 +20,12 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.procobajaerp.backend.eventos.domain.TipoEvento;
 import com.procobajaerp.backend.eventos.dto.AgendaEventosResposta;
+import com.procobajaerp.backend.eventos.dto.CancelarEventoRequisicao;
 import com.procobajaerp.backend.eventos.dto.DesignarResponsaveisChamadaRequisicao;
 import com.procobajaerp.backend.eventos.dto.EventoDetalheResposta;
+import com.procobajaerp.backend.eventos.dto.HistoricoRemarcacaoEventoResposta;
 import com.procobajaerp.backend.eventos.dto.OpcoesEventosResposta;
+import com.procobajaerp.backend.eventos.dto.RemarcarEventoRequisicao;
 import com.procobajaerp.backend.eventos.dto.SalvarEventoRequisicao;
 import com.procobajaerp.backend.eventos.service.EventoService;
 import com.procobajaerp.backend.seguranca.UsuarioAutenticado;
@@ -82,5 +86,28 @@ public class EventoController {
             @PathVariable Long id,
             @Valid @RequestBody DesignarResponsaveisChamadaRequisicao requisicao) {
         return eventos.designarResponsaveisChamada(eu.getId(), id, requisicao);
+    }
+
+    @PostMapping("/{id}/remarcacao")
+    public EventoDetalheResposta remarcar(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long id,
+            @Valid @RequestBody RemarcarEventoRequisicao requisicao) {
+        return eventos.remarcar(eu.getId(), id, requisicao);
+    }
+
+    @GetMapping("/{id}/remarcacoes")
+    public List<HistoricoRemarcacaoEventoResposta> listarRemarcacoes(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long id) {
+        return eventos.listarRemarcacoes(eu.getId(), id);
+    }
+
+    @PostMapping("/{id}/cancelamento")
+    public EventoDetalheResposta cancelar(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long id,
+            @Valid @RequestBody CancelarEventoRequisicao requisicao) {
+        return eventos.cancelar(eu.getId(), id, requisicao);
     }
 }
