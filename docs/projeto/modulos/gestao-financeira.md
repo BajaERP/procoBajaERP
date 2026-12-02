@@ -38,6 +38,7 @@ O servidor aplica o escopo em consultas, relatórios e comandos, inclusive links
 
 ## Referências
 
+- [Contrato da API](../contratos/gestao-financeira.md) · [Dashboard e Indicadores](dashboard-e-indicadores.md)
 - [Caso de uso](../../diagramas/Diagramas%20de%20Caso%20de%20Uso/Casos_de_Uso-03%20-%20Financeiro.drawio.png) · [Diagrama de Compras e Aprovações](../../diagramas/Diagramas%20de%20Classe/03A%20Financeiro%20%E2%80%94%20Compras%20e%20Aprova%C3%A7%C3%B5es.drawio.png) · [Diagrama de Pagamentos e Previsões](../../diagramas/Diagramas%20de%20Classe/03B%20Financeiro%20%E2%80%94%20Pagamentos%20e%20Previs%C3%B5es.drawio.png) · [Modelo relacional acadêmico](../../diagramas/Diagramas%20de%20Banco%20de%20Dados/01_Figuras_Principais/Figura_28_Financeiro_Solicitacoes_e_Revisoes.png)
 - [Requisitos funcionais](../requisitos/funcionais.md) · [Gestão Financeira no Figma](https://www.figma.com/design/NhEuGEDcNqW2NNMnP614YV/PROCOBAJA-ERP-%C2%B7-UI-Kit---Design-System?node-id=127-426)
 
