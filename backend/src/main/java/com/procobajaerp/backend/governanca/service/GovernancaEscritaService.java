@@ -7,18 +7,24 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.procobajaerp.backend.auditoria.service.AuditoriaService;
+import com.procobajaerp.backend.equipe.domain.Perfil;
 import com.procobajaerp.backend.equipe.domain.Usuario;
 import com.procobajaerp.backend.equipe.service.CatalogoEquipeService;
+import com.procobajaerp.backend.governanca.domain.AceiteGovernanca;
 import com.procobajaerp.backend.governanca.domain.DocumentoGovernanca;
 import com.procobajaerp.backend.governanca.domain.HistoricoEdicaoGovernanca;
 import com.procobajaerp.backend.governanca.domain.PoliticaGovernanca;
+import com.procobajaerp.backend.governanca.domain.SituacaoVigencia;
 import com.procobajaerp.backend.governanca.domain.StatusVersaoGovernanca;
 import com.procobajaerp.backend.governanca.domain.VersaoGovernanca;
 import com.procobajaerp.backend.governanca.dto.AtualizarRascunhoGovernancaRequisicao;
 import com.procobajaerp.backend.governanca.dto.CriarDocumentoGovernancaRequisicao;
 import com.procobajaerp.backend.governanca.dto.CriarRascunhoGovernancaRequisicao;
 import com.procobajaerp.backend.governanca.dto.DocumentoGovernancaDetalhe;
+import com.procobajaerp.backend.governanca.dto.PublicarVersaoRequisicao;
 import com.procobajaerp.backend.governanca.dto.VersaoGovernancaDetalhe;
+import com.procobajaerp.backend.governanca.repository.AceiteGovernancaRepository;
 import com.procobajaerp.backend.governanca.repository.DocumentoGovernancaRepository;
 import com.procobajaerp.backend.governanca.repository.HistoricoEdicaoGovernancaRepository;
 import com.procobajaerp.backend.governanca.repository.VersaoGovernancaRepository;
@@ -31,9 +37,13 @@ import com.procobajaerp.backend.shared.RegraDeNegocioException;
 @Transactional
 public class GovernancaEscritaService {
 
+    private static final String ENTIDADE_AUDITORIA = "VERSAO_GOVERNANCA";
+
     private final DocumentoGovernancaRepository documentos;
     private final VersaoGovernancaRepository versoes;
     private final HistoricoEdicaoGovernancaRepository historicos;
+    private final AceiteGovernancaRepository aceites;
+    private final AuditoriaService auditoria;
     private final CatalogoEquipeService equipe;
     private final RelogioGovernanca relogio;
     private final GovernancaConsultaService consultas;
@@ -41,12 +51,16 @@ public class GovernancaEscritaService {
     public GovernancaEscritaService(DocumentoGovernancaRepository documentos,
             VersaoGovernancaRepository versoes,
             HistoricoEdicaoGovernancaRepository historicos,
+            AceiteGovernancaRepository aceites,
+            AuditoriaService auditoria,
             CatalogoEquipeService equipe,
             RelogioGovernanca relogio,
             GovernancaConsultaService consultas) {
         this.documentos = documentos;
         this.versoes = versoes;
         this.historicos = historicos;
+        this.aceites = aceites;
+        this.auditoria = auditoria;
         this.equipe = equipe;
         this.relogio = relogio;
         this.consultas = consultas;
@@ -153,6 +167,101 @@ public class GovernancaEscritaService {
 
         versao.marcarPronta(ator, relogio.agora());
         versoes.flush();
+        return consultas.buscarVersao(atorId, versaoId);
+    }
+
+    public VersaoGovernancaDetalhe publicar(Long atorId, Long versaoId, PublicarVersaoRequisicao dados) {
+        Usuario capitao = equipe.buscarUsuarioCompleto(atorId);
+        if (!PoliticaGovernanca.ehCapitao(capitao)) {
+            throw new AcessoNegadoException("Apenas o Capitão pode publicar Versões oficiais de Governança.");
+        }
+
+        VersaoGovernanca alvoAlvoLock = versoes.travar(versaoId)
+                .orElseThrow(() -> new NaoEncontradoException("Versão de governança não encontrada."));
+        documentos.travar(alvoAlvoLock.getDocumento().getId());
+
+        VersaoGovernanca versao = versoes.buscarCompleta(versaoId)
+                .orElseThrow(() -> new NaoEncontradoException("Versão de governança não encontrada."));
+
+        if (versao.getStatus() != StatusVersaoGovernanca.RASCUNHO) {
+            throw new ConflitoException(
+                    "Esta Versão já foi publicada.",
+                    Map.of("codigo", "VERSAO_JA_PUBLICADA", "statusAtual", versao.getStatus().name()));
+        }
+
+        List<HistoricoEdicaoGovernanca> hist = historicos.listarDaVersao(versaoId);
+        String esperada = dados == null ? null : normalizar(dados.revisaoEsperada());
+        String hashAtual = GovernancaConsultaService.calcularRevisaoHash(versao, hist);
+        if (esperada != null && !esperada.equals(hashAtual)) {
+            throw new ConflitoException(
+                    "O Rascunho foi alterado após a revisão carregada na tela. Atualize antes de publicar.",
+                    Map.of("codigo", "RASCUNHO_DESATUALIZADO", "statusAtual", StatusVersaoGovernanca.RASCUNHO.name()));
+        }
+
+        boolean preparadoApenasPeloCapitao = versao.getCriadaPor().getPerfil() == Perfil.CAPITAO_ADMIN
+                && hist.stream().allMatch(h -> h.getEditadoPor().getPerfil() == Perfil.CAPITAO_ADMIN);
+        if (!preparadoApenasPeloCapitao && versao.getProntaEm() == null) {
+            throw new ConflitoException(
+                    "Rascunho preparado ou editado por Gestor precisa estar marcado como Pronto para publicação.",
+                    Map.of("codigo", "RASCUNHO_NAO_PRONTO", "statusAtual", StatusVersaoGovernanca.RASCUNHO.name()));
+        }
+
+        OffsetDateTime agora = relogio.agora();
+        OffsetDateTime inicio = (dados != null && dados.vigenciaInicio() != null) ? dados.vigenciaInicio() : agora;
+        if (inicio.toInstant().isBefore(agora.toInstant())) {
+            throw new RegraDeNegocioException(
+                    "A data de início de Vigência não pode estar no passado.",
+                    Map.of("codigo", "VIGENCIA_NO_PASSADO", "erros", Map.of("vigenciaInicio", "Data no passado.")));
+        }
+
+        List<VersaoGovernanca> doDocumento = versoes.listarDoDocumento(versao.getDocumento().getId());
+        VersaoGovernanca futuraExistente = doDocumento.stream()
+                .filter(v -> v.situacaoEm(agora) == SituacaoVigencia.FUTURA)
+                .findFirst()
+                .orElse(null);
+
+        if (inicio.toInstant().isAfter(agora.toInstant()) && futuraExistente != null) {
+            throw new ConflitoException(
+                    "Este Documento já possui uma Versão publicada com vigência futura.",
+                    Map.of("codigo", "VERSAO_FUTURA_JA_EXISTENTE"));
+        }
+
+        VersaoGovernanca vigenteAtual = doDocumento.stream()
+                .filter(v -> v.situacaoEm(agora) == SituacaoVigencia.VIGENTE)
+                .findFirst()
+                .orElse(null);
+
+        if (vigenteAtual != null) {
+            vigenteAtual.encerrarPorSubstituicao(inicio);
+            versoes.flush();
+        }
+
+        versao.publicar(capitao, agora, inicio);
+        if (futuraExistente != null && !inicio.toInstant().isAfter(agora.toInstant())) {
+            versao.encerrarPorSubstituicao(futuraExistente.getVigenciaInicio());
+        }
+        versoes.flush();
+
+        // Atribui pendência inicial de Aceite para todos os Usuários ativos na publicação (inclusive o Capitão).
+        List<Usuario> ativos = equipe.listarUsuariosCompletos().stream()
+                .filter(Usuario::isAtivo)
+                .toList();
+        for (Usuario u : ativos) {
+            aceites.save(new AceiteGovernanca(versao, u, agora));
+        }
+        aceites.flush();
+
+        auditoria.registrar(
+                capitao.getId(),
+                ENTIDADE_AUDITORIA,
+                versao.getId(),
+                "PUBLICADA",
+                AuditoriaService.detalhes(
+                        "documentoId", versao.getDocumento().getId(),
+                        "numeroVersao", versao.getNumeroVersao(),
+                        "vigenciaInicio", inicio.toString(),
+                        "usuariosAtribuidos", ativos.size()));
+
         return consultas.buscarVersao(atorId, versaoId);
     }
 
