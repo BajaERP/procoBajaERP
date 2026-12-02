@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -32,6 +33,7 @@ import com.procobajaerp.backend.eventos.dto.CapacidadesEventoResposta;
 import com.procobajaerp.backend.eventos.dto.CapacidadesModuloEventosResposta;
 import com.procobajaerp.backend.eventos.dto.CompeticaoEventoRequisicao;
 import com.procobajaerp.backend.eventos.dto.CompeticaoEventoResposta;
+import com.procobajaerp.backend.eventos.dto.DesignarResponsaveisChamadaRequisicao;
 import com.procobajaerp.backend.eventos.dto.EventoDetalheResposta;
 import com.procobajaerp.backend.eventos.dto.EventoResponsavelResposta;
 import com.procobajaerp.backend.eventos.dto.EventoResumoResposta;
@@ -298,6 +300,131 @@ public class EventoService {
         }
 
         return montarDetalhe(evento, ator);
+    }
+
+    @Transactional
+    public EventoDetalheResposta designarResponsaveisChamada(
+            Long usuarioId,
+            Long eventoId,
+            DesignarResponsaveisChamadaRequisicao req) {
+        Usuario ator = buscarAtor(usuarioId);
+        Evento evento = buscarEventoGerenciavelNaoCancelado(
+                ator, eventoId, "Você não tem permissão para designar responsáveis deste evento.");
+
+        if (req.responsaveis() != null) {
+            aplicarResponsaveisCompletos(evento, req.responsaveis());
+        } else if (req.usuarioIds() != null) {
+            atualizarPapelOperacional(evento, req.usuarioIds(), true);
+        } else {
+            throw new RegraDeNegocioException("Informe a lista de responsáveis pelo evento.");
+        }
+
+        responsaveis.flush();
+        return montarDetalhe(evento, ator);
+    }
+
+    public Evento buscarEventoGerenciavelNaoCancelado(Usuario ator, Long eventoId, String mensagemPermissao) {
+        Evento evento = buscarEventoVisivel(ator, eventoId);
+        ReuniaoDetalhe reuniao = evento.getTipo() == TipoEvento.REUNIAO
+                ? reunioes.buscarCompleto(evento.getId()).orElse(null)
+                : null;
+        if (!PoliticaEventos.podeGerenciarEvento(ator, evento, reuniao)) {
+            throw new AcessoNegadoException(mensagemPermissao);
+        }
+        if (evento.isCancelado()) {
+            throw new RegraDeNegocioException("Eventos cancelados não permitem alterações.");
+        }
+        return evento;
+    }
+
+    public void atualizarPapelOperacional(Evento evento, Collection<Long> usuarioIds, boolean atualizarChamada) {
+        Set<Long> idsSelecionados = new LinkedHashSet<>(usuarioIds == null ? List.of() : usuarioIds);
+        Map<Long, Usuario> validos = validarResponsaveisOperacionais(idsSelecionados);
+
+        Map<Long, EventoResponsavel> atuais = responsaveis.listarPorEvento(evento.getId()).stream()
+                .collect(Collectors.toMap(r -> r.getUsuario().getId(), Function.identity(), (a, b) -> a, LinkedHashMap::new));
+
+        for (EventoResponsavel atual : atuais.values()) {
+            boolean selecionado = idsSelecionados.contains(atual.getUsuario().getId());
+            if (atualizarChamada) {
+                atual.definirRegistraParticipacao(selecionado);
+            } else {
+                atual.definirGerenciaLogistica(selecionado);
+            }
+            if (!atual.isRegistraParticipacao() && !atual.isGerenciaLogistica()) {
+                responsaveis.delete(atual);
+            }
+        }
+
+        for (Long idNovo : idsSelecionados) {
+            if (!atuais.containsKey(idNovo)) {
+                responsaveis.save(new EventoResponsavel(
+                        evento,
+                        validos.get(idNovo),
+                        atualizarChamada,
+                        !atualizarChamada));
+            }
+        }
+    }
+
+    private void aplicarResponsaveisCompletos(
+            Evento evento,
+            List<DesignarResponsaveisChamadaRequisicao.ItemResponsavelRequisicao> itens) {
+        Map<Long, DesignarResponsaveisChamadaRequisicao.ItemResponsavelRequisicao> desejados = new LinkedHashMap<>();
+        for (DesignarResponsaveisChamadaRequisicao.ItemResponsavelRequisicao item : itens) {
+            if (!item.registraParticipacao() && !item.gerenciaLogistica()) {
+                throw new RegraDeNegocioException(
+                        "Cada responsável deve possuir ao menos a função de chamada ou de logística.");
+            }
+            if (desejados.put(item.usuarioId(), item) != null) {
+                throw new RegraDeNegocioException("Não repita o mesmo integrante na lista de responsáveis.");
+            }
+        }
+        Map<Long, Usuario> validos = validarResponsaveisOperacionais(desejados.keySet());
+        Map<Long, EventoResponsavel> atuais = responsaveis.listarPorEvento(evento.getId()).stream()
+                .collect(Collectors.toMap(r -> r.getUsuario().getId(), Function.identity(), (a, b) -> a, LinkedHashMap::new));
+
+        for (EventoResponsavel atual : atuais.values()) {
+            var item = desejados.get(atual.getUsuario().getId());
+            if (item == null) {
+                responsaveis.delete(atual);
+            } else {
+                atual.definirPapeis(item.registraParticipacao(), item.gerenciaLogistica());
+            }
+        }
+        for (var entry : desejados.entrySet()) {
+            if (!atuais.containsKey(entry.getKey())) {
+                var item = entry.getValue();
+                responsaveis.save(new EventoResponsavel(
+                        evento,
+                        validos.get(entry.getKey()),
+                        item.registraParticipacao(),
+                        item.gerenciaLogistica()));
+            }
+        }
+    }
+
+    private Map<Long, Usuario> validarResponsaveisOperacionais(Collection<Long> usuarioIds) {
+        if (usuarioIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Usuario> encontrados = usuarios.buscarCompletosPorIds(usuarioIds);
+        if (encontrados.size() != usuarioIds.size()) {
+            throw new NaoEncontradoException("Um ou mais usuários informados não foram encontrados.");
+        }
+        Map<Long, Usuario> mapa = new LinkedHashMap<>();
+        for (Usuario usuario : encontrados) {
+            if (!usuario.isAtivo()) {
+                throw new RegraDeNegocioException(
+                        "O usuário " + usuario.getNome() + " está inativo e não pode ser designado.");
+            }
+            if (usuario.getPerfil() == Perfil.ORIENTADOR) {
+                throw new RegraDeNegocioException(
+                        "Orientadores não podem assumir responsabilidades operacionais em eventos.");
+            }
+            mapa.put(usuario.getId(), usuario);
+        }
+        return mapa;
     }
 
     public EventoDetalheResposta montarDetalhe(Evento evento, Usuario ator) {
