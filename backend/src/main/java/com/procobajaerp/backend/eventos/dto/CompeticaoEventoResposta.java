@@ -9,5 +9,7 @@ public record CompeticaoEventoResposta(
         LocalDate inscricaoInicio,
         LocalDate inscricaoFim,
         boolean inscricoesAbertas,
-        String observacoes) {
+        String observacoes,
+        long totalInscricoesAtivas,
+        long totalInscricoesConfirmadas) {
 }

@@ -30,6 +30,7 @@ import com.procobajaerp.backend.eventos.domain.HistoricoRemarcacaoEvento;
 import com.procobajaerp.backend.eventos.domain.PoliticaEventos;
 import com.procobajaerp.backend.eventos.domain.ReuniaoDetalhe;
 import com.procobajaerp.backend.eventos.domain.SituacaoChamadaEvento;
+import com.procobajaerp.backend.eventos.domain.StatusInscricaoCompeticao;
 import com.procobajaerp.backend.eventos.domain.TipoEvento;
 import com.procobajaerp.backend.eventos.dto.AgendaEventosResposta;
 import com.procobajaerp.backend.eventos.dto.CancelarEventoRequisicao;
@@ -51,6 +52,7 @@ import com.procobajaerp.backend.eventos.repository.CompeticaoDetalheRepository;
 import com.procobajaerp.backend.eventos.repository.EventoRepository;
 import com.procobajaerp.backend.eventos.repository.EventoResponsavelRepository;
 import com.procobajaerp.backend.eventos.repository.HistoricoRemarcacaoEventoRepository;
+import com.procobajaerp.backend.eventos.repository.InscricaoCompeticaoRepository;
 import com.procobajaerp.backend.eventos.repository.ReuniaoDetalheRepository;
 import com.procobajaerp.backend.shared.AcessoNegadoException;
 import com.procobajaerp.backend.shared.CalendarioConfig;
@@ -65,6 +67,7 @@ public class EventoService {
     private final CompeticaoDetalheRepository competicoes;
     private final EventoResponsavelRepository responsaveis;
     private final HistoricoRemarcacaoEventoRepository remarcacoes;
+    private final InscricaoCompeticaoRepository inscricoes;
     private final UsuarioRepository usuarios;
     private final SubsistemaRepository subsistemas;
     private final RelogioEventos relogio;
@@ -76,6 +79,7 @@ public class EventoService {
             CompeticaoDetalheRepository competicoes,
             EventoResponsavelRepository responsaveis,
             HistoricoRemarcacaoEventoRepository remarcacoes,
+            InscricaoCompeticaoRepository inscricoes,
             UsuarioRepository usuarios,
             SubsistemaRepository subsistemas,
             RelogioEventos relogio,
@@ -85,6 +89,7 @@ public class EventoService {
         this.competicoes = competicoes;
         this.responsaveis = responsaveis;
         this.remarcacoes = remarcacoes;
+        this.inscricoes = inscricoes;
         this.usuarios = usuarios;
         this.subsistemas = subsistemas;
         this.relogio = relogio;
@@ -658,7 +663,13 @@ public class EventoService {
                 lista);
     }
 
-    private static CompeticaoEventoResposta resumoCompeticao(CompeticaoDetalhe competicao, LocalDate hoje) {
+    private CompeticaoEventoResposta resumoCompeticao(CompeticaoDetalhe competicao, LocalDate hoje) {
+        long ativas = inscricoes.countByCompeticaoEventoIdAndStatusIn(
+                competicao.getEventoId(),
+                List.of(StatusInscricaoCompeticao.PENDENTE, StatusInscricaoCompeticao.CONFIRMADA));
+        long confirmadas = inscricoes.countByCompeticaoEventoIdAndStatus(
+                competicao.getEventoId(),
+                StatusInscricaoCompeticao.CONFIRMADA);
         return new CompeticaoEventoResposta(
                 competicao.getEdicao(),
                 competicao.getDesafioTecnico(),
@@ -666,7 +677,9 @@ public class EventoService {
                 competicao.getInscricaoInicio(),
                 competicao.getInscricaoFim(),
                 competicao.janelaAbertaEm(hoje),
-                competicao.getObservacoes());
+                competicao.getObservacoes(),
+                ativas,
+                confirmadas);
     }
 
     private void validarCamposComuns(SalvarEventoRequisicao req) {
@@ -739,7 +752,7 @@ public class EventoService {
         return limpa;
     }
 
-    private static String normalizarTexto(String texto) {
+    public static String normalizarTexto(String texto) {
         if (texto == null) {
             return null;
         }
