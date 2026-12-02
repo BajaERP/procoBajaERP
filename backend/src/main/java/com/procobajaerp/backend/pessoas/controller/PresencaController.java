@@ -113,10 +113,11 @@ public class PresencaController {
     @GetMapping("/indicadores")
     public IndicadoresPresencaResposta indicadores(
             @AuthenticationPrincipal UsuarioAutenticado eu,
+            @RequestParam(required = false) String mes,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fim,
             @RequestParam(required = false) Long subsistemaId,
             @RequestParam(required = false) Long usuarioId) {
-        return presencas.indicadores(eu.getId(), inicio, fim, subsistemaId, usuarioId);
+        return presencas.indicadores(eu.getId(), mes, inicio, fim, subsistemaId, usuarioId);
     }
 }
