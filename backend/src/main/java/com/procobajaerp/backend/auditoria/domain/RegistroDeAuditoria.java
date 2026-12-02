@@ -94,6 +94,14 @@ public class RegistroDeAuditoria {
         return entidade;
     }
 
+    public Long getRegistroId() {
+        return registroId;
+    }
+
+    public String getDetalhesJson() {
+        return detalhesJson;
+    }
+
     public String getAcao() {
         return acao;
     }
