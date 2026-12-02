@@ -25,6 +25,7 @@ import com.procobajaerp.backend.governanca.dto.CriarRascunhoGovernancaRequisicao
 import com.procobajaerp.backend.governanca.dto.DocumentoGovernancaDetalhe;
 import com.procobajaerp.backend.governanca.dto.DocumentoGovernancaResumo;
 import com.procobajaerp.backend.governanca.dto.OpcoesGovernancaResposta;
+import com.procobajaerp.backend.governanca.dto.PublicarVersaoRequisicao;
 import com.procobajaerp.backend.governanca.dto.VersaoGovernancaDetalhe;
 import com.procobajaerp.backend.governanca.service.GovernancaConsultaService;
 import com.procobajaerp.backend.governanca.service.GovernancaEscritaService;
@@ -109,5 +110,13 @@ public class GovernancaController {
             @AuthenticationPrincipal UsuarioAutenticado sessao,
             @PathVariable Long id) {
         return escrita.marcarPronta(sessao.getId(), id);
+    }
+
+    @PostMapping("/versoes/{id}/publicacao")
+    public VersaoGovernancaDetalhe publicar(
+            @AuthenticationPrincipal UsuarioAutenticado sessao,
+            @PathVariable Long id,
+            @RequestBody(required = false) PublicarVersaoRequisicao requisicao) {
+        return escrita.publicar(sessao.getId(), id, requisicao);
     }
 }
