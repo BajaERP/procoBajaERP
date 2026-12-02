@@ -24,6 +24,7 @@ import com.procobajaerp.backend.governanca.dto.CriarDocumentoGovernancaRequisica
 import com.procobajaerp.backend.governanca.dto.CriarRascunhoGovernancaRequisicao;
 import com.procobajaerp.backend.governanca.dto.DocumentoGovernancaDetalhe;
 import com.procobajaerp.backend.governanca.dto.DocumentoGovernancaResumo;
+import com.procobajaerp.backend.governanca.dto.MotivoGovernancaRequisicao;
 import com.procobajaerp.backend.governanca.dto.OpcoesGovernancaResposta;
 import com.procobajaerp.backend.governanca.dto.PublicarVersaoRequisicao;
 import com.procobajaerp.backend.governanca.dto.VersaoGovernancaDetalhe;
@@ -118,5 +119,21 @@ public class GovernancaController {
             @PathVariable Long id,
             @RequestBody(required = false) PublicarVersaoRequisicao requisicao) {
         return escrita.publicar(sessao.getId(), id, requisicao);
+    }
+
+    @PostMapping("/versoes/{id}/encerramento")
+    public VersaoGovernancaDetalhe encerrar(
+            @AuthenticationPrincipal UsuarioAutenticado sessao,
+            @PathVariable Long id,
+            @Valid @RequestBody MotivoGovernancaRequisicao requisicao) {
+        return escrita.encerrar(sessao.getId(), id, requisicao);
+    }
+
+    @PostMapping("/versoes/{id}/cancelamento")
+    public VersaoGovernancaDetalhe cancelar(
+            @AuthenticationPrincipal UsuarioAutenticado sessao,
+            @PathVariable Long id,
+            @Valid @RequestBody MotivoGovernancaRequisicao requisicao) {
+        return escrita.cancelar(sessao.getId(), id, requisicao);
     }
 }

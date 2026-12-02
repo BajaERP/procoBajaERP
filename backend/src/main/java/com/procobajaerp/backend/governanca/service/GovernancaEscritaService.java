@@ -22,6 +22,7 @@ import com.procobajaerp.backend.governanca.dto.AtualizarRascunhoGovernancaRequis
 import com.procobajaerp.backend.governanca.dto.CriarDocumentoGovernancaRequisicao;
 import com.procobajaerp.backend.governanca.dto.CriarRascunhoGovernancaRequisicao;
 import com.procobajaerp.backend.governanca.dto.DocumentoGovernancaDetalhe;
+import com.procobajaerp.backend.governanca.dto.MotivoGovernancaRequisicao;
 import com.procobajaerp.backend.governanca.dto.PublicarVersaoRequisicao;
 import com.procobajaerp.backend.governanca.dto.VersaoGovernancaDetalhe;
 import com.procobajaerp.backend.governanca.repository.AceiteGovernancaRepository;
@@ -262,6 +263,91 @@ public class GovernancaEscritaService {
                         "vigenciaInicio", inicio.toString(),
                         "usuariosAtribuidos", ativos.size()));
 
+        return consultas.buscarVersao(atorId, versaoId);
+    }
+
+    public VersaoGovernancaDetalhe encerrar(Long atorId, Long versaoId, MotivoGovernancaRequisicao dados) {
+        Usuario capitao = equipe.buscarUsuarioCompleto(atorId);
+        if (!PoliticaGovernanca.ehCapitao(capitao)) {
+            throw new AcessoNegadoException("Apenas o Capitão pode encerrar uma Vigência de Governança.");
+        }
+
+        VersaoGovernanca travada = versoes.travar(versaoId)
+                .orElseThrow(() -> new NaoEncontradoException("Versão de governança não encontrada."));
+        documentos.travar(travada.getDocumento().getId());
+
+        VersaoGovernanca versao = versoes.buscarCompleta(versaoId)
+                .orElseThrow(() -> new NaoEncontradoException("Versão de governança não encontrada."));
+        OffsetDateTime agora = relogio.agora();
+        SituacaoVigencia situacao = versao.situacaoEm(agora);
+        if (situacao != SituacaoVigencia.VIGENTE) {
+            throw new ConflitoException(
+                    "Somente uma Versão atualmente vigente pode ser encerrada sem substituta.",
+                    Map.of("codigo", "ESTADO_INCOMPATIVEL", "statusAtual", situacao.name()));
+        }
+
+        OffsetDateTime fim = agora.toInstant().isAfter(versao.getVigenciaInicio().toInstant())
+                ? agora
+                : versao.getVigenciaInicio().plusNanos(1_000_000L);
+        String motivo = dados.motivo().strip();
+        versao.encerrarSemSubstituta(capitao, fim, motivo);
+        versoes.flush();
+
+        auditoria.registrar(
+                capitao.getId(),
+                ENTIDADE_AUDITORIA,
+                versao.getId(),
+                "VIGENCIA_ENCERRADA",
+                AuditoriaService.detalhes("motivo", motivo, "vigenciaFim", fim.toString()));
+        return consultas.buscarVersao(atorId, versaoId);
+    }
+
+    public VersaoGovernancaDetalhe cancelar(Long atorId, Long versaoId, MotivoGovernancaRequisicao dados) {
+        Usuario capitao = equipe.buscarUsuarioCompleto(atorId);
+        if (!PoliticaGovernanca.ehCapitao(capitao)) {
+            throw new AcessoNegadoException("Apenas o Capitão pode cancelar uma Versão futura de Governança.");
+        }
+
+        VersaoGovernanca travada = versoes.travar(versaoId)
+                .orElseThrow(() -> new NaoEncontradoException("Versão de governança não encontrada."));
+        documentos.travar(travada.getDocumento().getId());
+
+        VersaoGovernanca versao = versoes.buscarCompleta(versaoId)
+                .orElseThrow(() -> new NaoEncontradoException("Versão de governança não encontrada."));
+        OffsetDateTime agora = relogio.agora();
+        SituacaoVigencia situacao = versao.situacaoEm(agora);
+        if (situacao != SituacaoVigencia.FUTURA) {
+            throw new ConflitoException(
+                    "O cancelamento só é permitido antes da entrada em vigor de uma Versão futura.",
+                    Map.of("codigo", "ESTADO_INCOMPATIVEL", "statusAtual", situacao.name()));
+        }
+
+        String motivo = dados.motivo().strip();
+        OffsetDateTime inicioFuturo = versao.getVigenciaInicio();
+        versao.cancelarEntradaEmVigor(capitao, motivo);
+        versoes.flush();
+
+        // Restaura a Versão anteriormente vigente quando havia encerramento programado exatamente em inicioFuturo.
+        VersaoGovernanca anterior = versoes.listarDoDocumento(versao.getDocumento().getId()).stream()
+                .filter(v -> !v.getId().equals(versao.getId()))
+                .filter(v -> v.getFimPor() == null
+                        && v.getVigenciaFim() != null
+                        && v.getVigenciaFim().toInstant().equals(inicioFuturo.toInstant()))
+                .findFirst()
+                .orElse(null);
+        if (anterior != null) {
+            anterior.restaurarVigenciaIndeterminada();
+            versoes.flush();
+        }
+
+        auditoria.registrar(
+                capitao.getId(),
+                ENTIDADE_AUDITORIA,
+                versao.getId(),
+                "VIGENCIA_FUTURA_CANCELADA",
+                AuditoriaService.detalhes(
+                        "motivo", motivo,
+                        "versaoAnteriorRestauradaId", anterior == null ? null : anterior.getId()));
         return consultas.buscarVersao(atorId, versaoId);
     }
 
