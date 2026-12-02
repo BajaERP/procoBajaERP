@@ -44,6 +44,13 @@ public class CategoriaFinanceira {
         this.ativo = true;
     }
 
+    public void atualizar(String nome, TipoMovimentacao tipo, String descricao, boolean ativo) {
+        this.nome = nome;
+        this.tipo = tipo;
+        this.descricao = descricao;
+        this.ativo = ativo;
+    }
+
     public Long getId() {
         return id;
     }
