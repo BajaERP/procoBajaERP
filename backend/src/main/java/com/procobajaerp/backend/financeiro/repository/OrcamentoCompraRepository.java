@@ -41,4 +41,11 @@ public interface OrcamentoCompraRepository extends JpaRepository<OrcamentoCompra
             where o.id = :id and o.solicitacaoId = :solicitacaoId and o.revisaoSolicitacao = :revisao
             """)
     Optional<OrcamentoCompra> buscarDaRevisao(Long id, Long solicitacaoId, int revisao);
+
+    @Query("""
+            select o from OrcamentoCompra o
+            join fetch o.fornecedor
+            where o.id in :ids
+            """)
+    List<OrcamentoCompra> listarComFornecedorPorIds(Collection<Long> ids);
 }

@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import com.procobajaerp.backend.financeiro.domain.MovimentacaoFinanceira;
+import com.procobajaerp.backend.financeiro.domain.SituacaoMovimentacao;
 
 public interface MovimentacaoFinanceiraRepository extends JpaRepository<MovimentacaoFinanceira, Long> {
 
@@ -50,9 +51,13 @@ public interface MovimentacaoFinanceiraRepository extends JpaRepository<Moviment
             left join fetch m.canceladaPor cp
             left join fetch cp.perfil
             left join fetch m.evento
-            where m.compraId = :compraId and m.situacao = com.procobajaerp.backend.financeiro.domain.SituacaoMovimentacao.ATIVA
+            where m.compraId = :compraId and m.situacao = :situacao
             """)
-    Optional<MovimentacaoFinanceira> buscarAtivaDaCompra(Long compraId);
+    Optional<MovimentacaoFinanceira> buscarDaCompraPorSituacao(Long compraId, SituacaoMovimentacao situacao);
+
+    default Optional<MovimentacaoFinanceira> buscarAtivaDaCompra(Long compraId) {
+        return buscarDaCompraPorSituacao(compraId, SituacaoMovimentacao.ATIVA);
+    }
 
     @Query("""
             select m from MovimentacaoFinanceira m
@@ -62,9 +67,13 @@ public interface MovimentacaoFinanceiraRepository extends JpaRepository<Moviment
             left join fetch m.canceladaPor cp
             left join fetch cp.perfil
             left join fetch m.evento
-            where m.compraId in :compraIds and m.situacao = com.procobajaerp.backend.financeiro.domain.SituacaoMovimentacao.ATIVA
+            where m.compraId in :compraIds and m.situacao = :situacao
             """)
-    List<MovimentacaoFinanceira> listarAtivasDasCompras(Collection<Long> compraIds);
+    List<MovimentacaoFinanceira> listarDasComprasPorSituacao(Collection<Long> compraIds, SituacaoMovimentacao situacao);
+
+    default List<MovimentacaoFinanceira> listarAtivasDasCompras(Collection<Long> compraIds) {
+        return listarDasComprasPorSituacao(compraIds, SituacaoMovimentacao.ATIVA);
+    }
 
     @Query("""
             select m from MovimentacaoFinanceira m
@@ -88,10 +97,15 @@ public interface MovimentacaoFinanceiraRepository extends JpaRepository<Moviment
             left join fetch cp.perfil
             left join fetch m.evento
             where m.reembolsoDaCompraId in :compraIds
-              and m.situacao = com.procobajaerp.backend.financeiro.domain.SituacaoMovimentacao.ATIVA
+              and m.situacao = :situacao
             order by m.dataMovimentacao asc, m.id asc
             """)
-    List<MovimentacaoFinanceira> listarReembolsosAtivosDasCompras(Collection<Long> compraIds);
+    List<MovimentacaoFinanceira> listarReembolsosDasComprasPorSituacao(Collection<Long> compraIds,
+            SituacaoMovimentacao situacao);
+
+    default List<MovimentacaoFinanceira> listarReembolsosAtivosDasCompras(Collection<Long> compraIds) {
+        return listarReembolsosDasComprasPorSituacao(compraIds, SituacaoMovimentacao.ATIVA);
+    }
 
     @Query("""
             select m from MovimentacaoFinanceira m
