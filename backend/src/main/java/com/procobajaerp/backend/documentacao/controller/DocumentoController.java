@@ -5,6 +5,7 @@ import java.util.List;
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,8 +14,10 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.procobajaerp.backend.documentacao.domain.ConfidencialidadeDocumento;
 import com.procobajaerp.backend.documentacao.dto.AlterarCategoriaDocumentoRequisicao;
@@ -23,12 +26,16 @@ import com.procobajaerp.backend.documentacao.dto.BibliotecaDocumentosResposta;
 import com.procobajaerp.backend.documentacao.dto.CategoriaDocumentoResposta;
 import com.procobajaerp.backend.documentacao.dto.DocumentoDetalheResposta;
 import com.procobajaerp.backend.documentacao.dto.DocumentoResumoResposta;
+import com.procobajaerp.backend.documentacao.dto.EnvioDocumentoMetadadosRequisicao;
 import com.procobajaerp.backend.documentacao.dto.HistoricoOperacaoDocumentoResposta;
+import com.procobajaerp.backend.documentacao.dto.ImportarDocumentoRequisicao;
+import com.procobajaerp.backend.documentacao.dto.ItemPastaDriveResposta;
 import com.procobajaerp.backend.documentacao.dto.OpcoesDocumentosResposta;
 import com.procobajaerp.backend.documentacao.dto.ReclassificarDocumentoRequisicao;
 import com.procobajaerp.backend.documentacao.dto.SalvarCategoriaDocumentoRequisicao;
 import com.procobajaerp.backend.documentacao.service.CategoriaClassificacaoDocumentoService;
 import com.procobajaerp.backend.documentacao.service.DocumentoConsultaService;
+import com.procobajaerp.backend.documentacao.service.DocumentoEnvioImportacaoService;
 import com.procobajaerp.backend.seguranca.UsuarioAutenticado;
 
 @RestController
@@ -37,12 +44,15 @@ public class DocumentoController {
 
     private final DocumentoConsultaService consulta;
     private final CategoriaClassificacaoDocumentoService categoriasClassificacao;
+    private final DocumentoEnvioImportacaoService envioImportacao;
 
     public DocumentoController(
             DocumentoConsultaService consulta,
-            CategoriaClassificacaoDocumentoService categoriasClassificacao) {
+            CategoriaClassificacaoDocumentoService categoriasClassificacao,
+            DocumentoEnvioImportacaoService envioImportacao) {
         this.consulta = consulta;
         this.categoriasClassificacao = categoriasClassificacao;
+        this.envioImportacao = envioImportacao;
     }
 
     @GetMapping("/opcoes")
@@ -135,5 +145,39 @@ public class DocumentoController {
             @PathVariable Long id,
             @Valid @RequestBody ReclassificarDocumentoRequisicao requisicao) {
         return categoriasClassificacao.reclassificar(eu.getId(), id, requisicao);
+    }
+
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public DocumentoDetalheResposta enviar(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @RequestPart("arquivo") MultipartFile arquivo,
+            @RequestPart("metadados") @Valid EnvioDocumentoMetadadosRequisicao metadados) {
+        return envioImportacao.enviar(eu.getId(), arquivo, metadados);
+    }
+
+    @PostMapping(value = "/{id}/copia-revisada", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public DocumentoDetalheResposta criarCopiaRevisada(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long id,
+            @RequestPart("arquivo") MultipartFile arquivo,
+            @RequestPart("metadados") @Valid EnvioDocumentoMetadadosRequisicao metadados) {
+        return envioImportacao.criarCopiaRevisada(eu.getId(), id, arquivo, metadados);
+    }
+
+    @GetMapping("/drive/pasta")
+    public List<ItemPastaDriveResposta> listarPastaDrive(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @RequestParam(required = false) String pastaId) {
+        return envioImportacao.listarPastaDrive(eu.getId(), pastaId);
+    }
+
+    @PostMapping("/importacao")
+    @ResponseStatus(HttpStatus.CREATED)
+    public DocumentoDetalheResposta importar(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @Valid @RequestBody ImportarDocumentoRequisicao requisicao) {
+        return envioImportacao.importar(eu.getId(), requisicao);
     }
 }
