@@ -29,6 +29,7 @@ import com.procobajaerp.backend.documentacao.dto.AlterarCategoriaDocumentoRequis
 import com.procobajaerp.backend.documentacao.dto.AtualizarSubsistemasDocumentoRequisicao;
 import com.procobajaerp.backend.documentacao.dto.BibliotecaDocumentosResposta;
 import com.procobajaerp.backend.documentacao.dto.CategoriaDocumentoResposta;
+import com.procobajaerp.backend.documentacao.dto.DecidirExclusaoDocumentoRequisicao;
 import com.procobajaerp.backend.documentacao.dto.DocumentoDetalheResposta;
 import com.procobajaerp.backend.documentacao.dto.DocumentoResumoResposta;
 import com.procobajaerp.backend.documentacao.dto.EnvioDocumentoMetadadosRequisicao;
@@ -39,10 +40,13 @@ import com.procobajaerp.backend.documentacao.dto.OpcoesDocumentosResposta;
 import com.procobajaerp.backend.documentacao.dto.PublicarVersaoDocumentoRequisicao;
 import com.procobajaerp.backend.documentacao.dto.ReclassificarDocumentoRequisicao;
 import com.procobajaerp.backend.documentacao.dto.SalvarCategoriaDocumentoRequisicao;
+import com.procobajaerp.backend.documentacao.dto.SolicitacaoExclusaoDocumentoResposta;
+import com.procobajaerp.backend.documentacao.dto.SolicitarExclusaoDocumentoRequisicao;
 import com.procobajaerp.backend.documentacao.dto.VersaoDocumentoDisponibilidadeResposta;
 import com.procobajaerp.backend.documentacao.service.CategoriaClassificacaoDocumentoService;
 import com.procobajaerp.backend.documentacao.service.DocumentoConsultaService;
 import com.procobajaerp.backend.documentacao.service.DocumentoEnvioImportacaoService;
+import com.procobajaerp.backend.documentacao.service.DocumentoExclusaoService;
 import com.procobajaerp.backend.documentacao.service.DocumentoVersaoService;
 import com.procobajaerp.backend.seguranca.UsuarioAutenticado;
 
@@ -54,16 +58,19 @@ public class DocumentoController {
     private final CategoriaClassificacaoDocumentoService categoriasClassificacao;
     private final DocumentoEnvioImportacaoService envioImportacao;
     private final DocumentoVersaoService versoes;
+    private final DocumentoExclusaoService exclusoes;
 
     public DocumentoController(
             DocumentoConsultaService consulta,
             CategoriaClassificacaoDocumentoService categoriasClassificacao,
             DocumentoEnvioImportacaoService envioImportacao,
-            DocumentoVersaoService versoes) {
+            DocumentoVersaoService versoes,
+            DocumentoExclusaoService exclusoes) {
         this.consulta = consulta;
         this.categoriasClassificacao = categoriasClassificacao;
         this.envioImportacao = envioImportacao;
         this.versoes = versoes;
+        this.exclusoes = exclusoes;
     }
 
     @GetMapping("/opcoes")
@@ -224,6 +231,50 @@ public class DocumentoController {
             @PathVariable Long id,
             @RequestParam(defaultValue = "attachment") String disposicao) {
         return respostaConteudo(versoes.baixarConteudoAtual(eu.getId(), id), disposicao);
+    }
+
+    @PostMapping("/{id}/solicitacoes-exclusao")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SolicitacaoExclusaoDocumentoResposta solicitarExclusao(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long id,
+            @Valid @RequestBody SolicitarExclusaoDocumentoRequisicao requisicao) {
+        return exclusoes.solicitar(eu.getId(), id, requisicao);
+    }
+
+    @GetMapping("/{id}/solicitacoes-exclusao")
+    public List<SolicitacaoExclusaoDocumentoResposta> listarSolicitacoesPorDocumento(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long id) {
+        return exclusoes.listarPorDocumento(eu.getId(), id);
+    }
+
+    @GetMapping("/solicitacoes-exclusao")
+    public List<SolicitacaoExclusaoDocumentoResposta> listarSolicitacoes(
+            @AuthenticationPrincipal UsuarioAutenticado eu) {
+        return exclusoes.listarVisiveis(eu.getId());
+    }
+
+    @PostMapping("/solicitacoes-exclusao/{solicitacaoId}/decisao")
+    public SolicitacaoExclusaoDocumentoResposta decidirExclusao(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long solicitacaoId,
+            @Valid @RequestBody DecidirExclusaoDocumentoRequisicao requisicao) {
+        return exclusoes.decidir(eu.getId(), solicitacaoId, requisicao);
+    }
+
+    @PostMapping("/solicitacoes-exclusao/{solicitacaoId}/tentar-execucao")
+    public SolicitacaoExclusaoDocumentoResposta tentarExecucaoExclusao(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long solicitacaoId) {
+        return exclusoes.tentarExecucao(eu.getId(), solicitacaoId);
+    }
+
+    @PostMapping("/{id}/restauracao")
+    public DocumentoDetalheResposta restaurar(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long id) {
+        return exclusoes.restaurar(eu.getId(), id);
     }
 
     private static ResponseEntity<byte[]> respostaConteudo(
