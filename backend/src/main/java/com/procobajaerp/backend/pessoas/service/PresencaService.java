@@ -29,8 +29,10 @@ import com.procobajaerp.backend.equipe.domain.Usuario;
 import com.procobajaerp.backend.equipe.dto.Resumo;
 import com.procobajaerp.backend.equipe.service.CatalogoEquipeService;
 import com.procobajaerp.backend.pessoas.domain.HistoricoRegistroPresenca;
+import com.procobajaerp.backend.pessoas.domain.ParticipacaoEvento;
 import com.procobajaerp.backend.pessoas.domain.PoliticaPessoas;
 import com.procobajaerp.backend.pessoas.domain.RegistroPresenca;
+import com.procobajaerp.backend.pessoas.domain.SituacaoParticipacao;
 import com.procobajaerp.backend.pessoas.domain.SituacaoPresenca;
 import com.procobajaerp.backend.pessoas.dto.ConfirmarVinculoPresencaRequisicao;
 import com.procobajaerp.backend.pessoas.dto.CorrigirPresencaValidadaRequisicao;
@@ -49,7 +51,9 @@ import com.procobajaerp.backend.pessoas.dto.RegistrarChamadaLoteRequisicao.ItemC
 import com.procobajaerp.backend.pessoas.dto.RegistroPresencaResposta;
 import com.procobajaerp.backend.pessoas.dto.ValidarPresencasRequisicao;
 import com.procobajaerp.backend.pessoas.repository.HistoricoRegistroPresencaRepository;
+import com.procobajaerp.backend.pessoas.repository.ParticipacaoEventoRepository;
 import com.procobajaerp.backend.pessoas.repository.RegistroPresencaRepository;
+import com.procobajaerp.backend.pessoas.service.ContextoEventoLeituraService.EventoIndicadorInfo;
 import com.procobajaerp.backend.shared.AcessoNegadoException;
 import com.procobajaerp.backend.shared.CalendarioConfig;
 import com.procobajaerp.backend.shared.ConflitoException;
@@ -70,17 +74,23 @@ public class PresencaService {
 
     private final RegistroPresencaRepository registros;
     private final HistoricoRegistroPresencaRepository historicos;
+    private final ParticipacaoEventoRepository participacoes;
+    private final ContextoEventoLeituraService contextoEventos;
     private final RegistroDeAuditoriaRepository auditorias;
     private final CatalogoEquipeService equipe;
     private final JsonMapper json;
 
     public PresencaService(RegistroPresencaRepository registros,
             HistoricoRegistroPresencaRepository historicos,
+            ParticipacaoEventoRepository participacoes,
+            ContextoEventoLeituraService contextoEventos,
             RegistroDeAuditoriaRepository auditorias,
             CatalogoEquipeService equipe,
             JsonMapper json) {
         this.registros = registros;
         this.historicos = historicos;
+        this.participacoes = participacoes;
+        this.contextoEventos = contextoEventos;
         this.auditorias = auditorias;
         this.equipe = equipe;
         this.json = json;
@@ -543,23 +553,58 @@ public class PresencaService {
             throw new AcessoNegadoException("Líder só pode consultar indicadores do próprio Subsistema.");
         }
 
-        List<RegistroPresenca> validados = registros.listarCompletos().stream()
-                .filter(RegistroPresenca::isValidado)
-                .filter(r -> inicio == null || !r.getDataRegistro().isBefore(inicio))
-                .filter(r -> fim == null || !r.getDataRegistro().isAfter(fim))
+        List<PontoIndicador> base = new ArrayList<>();
+        for (RegistroPresenca r : registros.listarCompletos()) {
+            if (r.isValidado()) {
+                base.add(new PontoIndicador(
+                        r.getUsuario(),
+                        r.getSubsistema(),
+                        r.getDataRegistro(),
+                        r.getSituacao(),
+                        r.duracaoMinutos(),
+                        r.getSituacao() == SituacaoPresenca.PRESENTE && r.getHoraInicio() == null));
+            }
+        }
+
+        List<ParticipacaoEvento> participacoesValidadas = participacoes.listarValidadas().stream()
+                .filter(p -> p.getSituacao() != SituacaoParticipacao.PREVISTA)
+                .toList();
+        if (!participacoesValidadas.isEmpty()) {
+            Map<Long, EventoIndicadorInfo> infoEventos = contextoEventos.buscarEventosPorIds(
+                    participacoesValidadas.stream().map(ParticipacaoEvento::getEventoId).toList());
+            for (ParticipacaoEvento p : participacoesValidadas) {
+                EventoIndicadorInfo info = infoEventos.get(p.getEventoId());
+                if (info == null || info.isCancelado()) {
+                    continue;
+                }
+                LocalDate dataEvento = info.inicioEm().atZoneSameInstant(CalendarioConfig.FUSO_DA_EQUIPE).toLocalDate();
+                SituacaoPresenca sit = SituacaoPresenca.valueOf(p.getSituacao().name());
+                base.add(new PontoIndicador(
+                        p.getUsuario(),
+                        p.getUsuario().getSubsistema(),
+                        dataEvento,
+                        sit,
+                        0L,
+                        sit == SituacaoPresenca.PRESENTE));
+            }
+        }
+
+        List<PontoIndicador> validados = base.stream()
+                .filter(r -> inicio == null || !r.data().isBefore(inicio))
+                .filter(r -> fim == null || !r.data().isAfter(fim))
                 .filter(r -> subsistemaId == null
-                        || (r.getSubsistema() != null && r.getSubsistema().getId().equals(subsistemaId)))
-                .filter(r -> usuarioId == null || r.getUsuario().getId().equals(usuarioId))
+                        || (r.subsistema() != null && r.subsistema().getId().equals(subsistemaId)))
+                .filter(r -> usuarioId == null || r.usuario().getId().equals(usuarioId))
                 .filter(r -> {
                     if (ator.getPerfil().administraEquipe() || orientador) {
                         return true;
                     }
                     if (ator.getPerfil() == Perfil.LIDER) {
-                        return r.getUsuario().getId().equals(ator.getId())
-                                || (ator.getSubsistema() != null && r.getSubsistema() != null
-                                        && r.getSubsistema().getId().equals(ator.getSubsistema().getId()));
+                        return r.usuario().getId().equals(ator.getId())
+                                || (ator.getSubsistema() != null && r.subsistema() != null
+                                        && r.subsistema().getId().equals(ator.getSubsistema().getId()));
                     }
-                    return r.getUsuario().getId().equals(ator.getId());
+                    return r.usuario().getId().equals(ator.getId());
                 })
                 .toList();
 
@@ -569,9 +614,9 @@ public class PresencaService {
         if (ator.getPerfil() == Perfil.MEMBRO) {
             porSubsistema = List.of();
         } else {
-            Map<Long, List<RegistroPresenca>> agrupadoSub = validados.stream()
-                    .filter(r -> r.getSubsistema() != null)
-                    .collect(Collectors.groupingBy(r -> r.getSubsistema().getId()));
+            Map<Long, List<PontoIndicador>> agrupadoSub = validados.stream()
+                    .filter(r -> r.subsistema() != null)
+                    .collect(Collectors.groupingBy(r -> r.subsistema().getId()));
             List<Subsistema> subsistemasVisiveis = equipe.listarSubsistemas().stream()
                     .filter(s -> ator.getPerfil().administraEquipe() || (orientador ? s.isAtivo()
                             : (ator.getSubsistema() != null && ator.getSubsistema().getId().equals(s.getId()))))
@@ -590,11 +635,11 @@ public class PresencaService {
         if (orientador) {
             porIntegrante = List.of();
         } else {
-            Map<Long, List<RegistroPresenca>> agrupadoUser = validados.stream()
-                    .collect(Collectors.groupingBy(r -> r.getUsuario().getId()));
+            Map<Long, List<PontoIndicador>> agrupadoUser = validados.stream()
+                    .collect(Collectors.groupingBy(r -> r.usuario().getId()));
             porIntegrante = agrupadoUser.values().stream()
                     .map(lista -> {
-                        Usuario u = lista.get(0).getUsuario();
+                        Usuario u = lista.get(0).usuario();
                         return new IndicadorIntegrante(
                                 Resumo.de(u),
                                 u.getSubsistema() == null ? null : Resumo.de(u.getSubsistema()),
@@ -607,19 +652,19 @@ public class PresencaService {
         return new IndicadoresPresencaResposta(inicio, fim, resumoEquipe, porSubsistema, porIntegrante);
     }
 
-    private static IndicadorAgregado calcularAgregado(List<RegistroPresenca> lista) {
-        long presentes = lista.stream().filter(r -> r.getSituacao() == SituacaoPresenca.PRESENTE).count();
-        long ausentes = lista.stream().filter(r -> r.getSituacao() == SituacaoPresenca.AUSENTE).count();
-        long justificadas = lista.stream().filter(r -> r.getSituacao() == SituacaoPresenca.JUSTIFICADA).count();
+    private static IndicadorAgregado calcularAgregado(List<PontoIndicador> lista) {
+        long presentes = lista.stream().filter(r -> r.situacao() == SituacaoPresenca.PRESENTE).count();
+        long ausentes = lista.stream().filter(r -> r.situacao() == SituacaoPresenca.AUSENTE).count();
+        long justificadas = lista.stream().filter(r -> r.situacao() == SituacaoPresenca.JUSTIFICADA).count();
         long elegiveis = presentes + ausentes;
         boolean possuiDados = elegiveis > 0;
         BigDecimal freq = possuiDados
                 ? BigDecimal.valueOf(presentes * 100.0).divide(BigDecimal.valueOf(elegiveis), 2, RoundingMode.HALF_UP)
                 : null;
         String msg = possuiDados ? null : "Sem dados para calcular";
-        long minutos = lista.stream().mapToLong(RegistroPresenca::duracaoMinutos).sum();
+        long minutos = lista.stream().mapToLong(PontoIndicador::duracaoMinutos).sum();
         long presentesSemHorario = lista.stream()
-                .filter(r -> r.getSituacao() == SituacaoPresenca.PRESENTE && r.getHoraInicio() == null)
+                .filter(PontoIndicador::semHorario)
                 .count();
         return new IndicadorAgregado(
                 lista.size(),
@@ -632,6 +677,10 @@ public class PresencaService {
                 msg,
                 minutos,
                 presentesSemHorario);
+    }
+
+    private record PontoIndicador(Usuario usuario, Subsistema subsistema, LocalDate data,
+            SituacaoPresenca situacao, long duracaoMinutos, boolean semHorario) {
     }
 
     private static Map<String, Object> erroItemLoteValidacao(int indice, Long registroId, String codigo,
