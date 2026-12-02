@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -63,6 +64,7 @@ import com.procobajaerp.backend.financeiro.dto.ItemSolicitacaoResposta;
 import com.procobajaerp.backend.financeiro.dto.MotivoOpcionalRequisicao;
 import com.procobajaerp.backend.financeiro.dto.OpcoesFinanceiroResposta;
 import com.procobajaerp.backend.financeiro.dto.OrcamentoResposta;
+import com.procobajaerp.backend.financeiro.dto.RegistrarDecisaoRequisicao;
 import com.procobajaerp.backend.financeiro.dto.RequisitosEnvioResposta;
 import com.procobajaerp.backend.financeiro.dto.ResumoAprovacaoResposta;
 import com.procobajaerp.backend.financeiro.dto.SalvarOrcamentoRequisicao;
@@ -316,7 +318,11 @@ public class SolicitacaoCompraService {
                             itensCobertosPorOrcamento)
                     : List.of();
             List<DecisaoAprovacaoResposta> decisoesResposta = autorizado
-                    ? montarResumoAprovacao(aprovacoesPorRevisao.getOrDefault(num, List.of()), capitaoVigente,
+                    ? montarResumoAprovacao(
+                            aprovacoesPorRevisao.getOrDefault(num, List.of()),
+                            num == solicitacao.getRevisaoAtual()
+                                    && solicitacao.getStatus() == StatusCompra.AGUARDANDO_APROVACAO,
+                            capitaoVigente,
                             financeiroVigente).decisoes()
                     : List.of();
             listaRevisoes.add(new ItemHistoricoRevisao(
@@ -600,6 +606,113 @@ public class SolicitacaoCompraService {
         return montarDetalhe(ator, solicitacao);
     }
 
+    public SolicitacaoDetalheResposta decidir(Long atorId, Long id, RegistrarDecisaoRequisicao dados) {
+        Usuario ator = equipe.buscarUsuarioCompleto(atorId);
+        PapelAprovador papel = PoliticaFinanceira.papelAprovadorDe(ator);
+        if (papel == null) {
+            throw new AcessoNegadoException(
+                    "Apenas Capitão ativo ou Gestor Financeiro pode aprovar ou reprovar Revisões.");
+        }
+
+        SolicitacaoCompra solicitacao = travarVisivel(ator, id);
+        int revisaoNum = solicitacao.getRevisaoAtual();
+        RevisaoSolicitacaoCompra revAtual = buscarRevisaoAtual(solicitacao);
+        if (solicitacao.getStatus() != StatusCompra.AGUARDANDO_APROVACAO || !revAtual.isEnviada()) {
+            throw new ConflitoException("A Solicitação não está aguardando aprovação na Revisão atual.");
+        }
+
+        String justificativa = normalizar(dados.justificativa());
+        if (dados.decisao() == DecisaoAprovacao.APROVADA) {
+            if (dados.orcamentoId() == null) {
+                throw new RegraDeNegocioException(
+                        "Informe o Orçamento aprovado para registrar a aprovação.",
+                        Map.of("codigo", "ORCAMENTO_OBRIGATORIO", "erros",
+                                Map.of("orcamentoId", "Selecione um Orçamento da Revisão atual.")));
+            }
+            if (orcamentos.buscarDaRevisao(dados.orcamentoId(), id, revisaoNum).isEmpty()) {
+                throw new RegraDeNegocioException(
+                        "O Orçamento informado não pertence à Revisão atual da Solicitação.",
+                        Map.of("codigo", "ORCAMENTO_FORA_DA_REVISAO", "erros",
+                                Map.of("orcamentoId", "Escolha um Orçamento desta Revisão.")));
+            }
+        } else {
+            if (justificativa == null) {
+                throw new RegraDeNegocioException(
+                        "Informe uma justificativa para reprovar a Revisão.",
+                        Map.of("codigo", "JUSTIFICATIVA_OBRIGATORIA", "erros",
+                                Map.of("justificativa", "A justificativa é obrigatória ao reprovar.")));
+            }
+            if (dados.orcamentoId() != null) {
+                throw new RegraDeNegocioException(
+                        "Reprovação não deve apontar para um Orçamento.",
+                        Map.of("codigo", "ORCAMENTO_NAO_APLICAVEL_EM_REPROVACAO", "erros",
+                                Map.of("orcamentoId", "Deixe orcamentoId nulo ao reprovar.")));
+            }
+        }
+
+        List<AprovacaoCompra> listaRev = aprovacoes.listarDaRevisao(id, revisaoNum);
+        AprovacaoCompra ultimaDoAtor = null;
+        for (AprovacaoCompra ap : listaRev) {
+            if (ap.getPapelAprovador() == papel && ap.getAprovador().getId().equals(ator.getId())) {
+                ultimaDoAtor = ap;
+            }
+        }
+        if (ultimaDoAtor != null
+                && ultimaDoAtor.getDecisao() == dados.decisao()
+                && Objects.equals(ultimaDoAtor.getOrcamentoId(), dados.orcamentoId())) {
+            throw new ConflitoException(
+                    "Você já registrou exatamente esta decisão na Revisão atual.",
+                    Map.of("codigo", "DECISAO_DUPLICADA"));
+        }
+
+        OffsetDateTime agora = OffsetDateTime.now();
+        aprovacoes.saveAndFlush(new AprovacaoCompra(
+                id, revisaoNum, papel, ator, dados.decisao(), dados.orcamentoId(), justificativa, agora));
+
+        if (dados.decisao() == DecisaoAprovacao.REPROVADA) {
+            solicitacao.atualizarStatus(StatusCompra.REPROVADA, agora);
+            historicos.saveAndFlush(new HistoricoSolicitacaoCompra(
+                    id, revisaoNum, StatusCompra.AGUARDANDO_APROVACAO, StatusCompra.REPROVADA,
+                    justificativa, ator, agora));
+            return montarDetalhe(ator, solicitacao, revAtual);
+        }
+
+        PapelAprovador outroPapel = papel == PapelAprovador.CAPITAO
+                ? PapelAprovador.GESTOR_FINANCEIRO
+                : PapelAprovador.CAPITAO;
+        Usuario outroTitular = outroPapel == PapelAprovador.CAPITAO
+                ? buscarCapitaoVigente()
+                : buscarGestorFinanceiroVigente();
+        AprovacaoCompra ultimaDoOutro = null;
+        if (outroTitular != null) {
+            for (AprovacaoCompra ap : listaRev) {
+                if (ap.getPapelAprovador() == outroPapel
+                        && ap.getAprovador().getId().equals(outroTitular.getId())) {
+                    ultimaDoOutro = ap;
+                }
+            }
+        }
+
+        if (ultimaDoOutro != null
+                && ultimaDoOutro.getDecisao() == DecisaoAprovacao.APROVADA
+                && Objects.equals(ultimaDoOutro.getOrcamentoId(), dados.orcamentoId())) {
+            solicitacao.atualizarStatus(StatusCompra.APROVADA, agora);
+            historicos.saveAndFlush(new HistoricoSolicitacaoCompra(
+                    id, revisaoNum, StatusCompra.AGUARDANDO_APROVACAO, StatusCompra.APROVADA,
+                    justificativa, ator, agora));
+            Compra existente = compras.findBySolicitacaoId(id).orElse(null);
+            if (existente == null) {
+                compras.saveAndFlush(new Compra(id, revisaoNum, dados.orcamentoId()));
+            } else {
+                existente.atualizarAprovacao(revisaoNum, dados.orcamentoId());
+                compras.flush();
+            }
+        } else {
+            solicitacao.atualizarStatus(StatusCompra.AGUARDANDO_APROVACAO, agora);
+        }
+        return montarDetalhe(ator, solicitacao, revAtual);
+    }
+
     private SolicitacaoDetalheResposta clonarParaNovaRevisao(Usuario ator, SolicitacaoCompra solicitacao,
             StatusCompra statusAnterior, String motivo) {
         int revisaoAnteriorNum = solicitacao.getRevisaoAtual();
@@ -821,7 +934,8 @@ public class SolicitacaoCompraService {
                 ? mapearOrcamentos(orcamentosRev, itensRev, cobertura)
                 : List.of();
         ResumoAprovacaoResposta aprovacaoResposta = autorizado
-                ? montarResumoAprovacao(aprovacoesRev, buscarCapitaoVigente(), buscarGestorFinanceiroVigente())
+                ? montarResumoAprovacao(aprovacoesRev, s.getStatus() == StatusCompra.AGUARDANDO_APROVACAO,
+                        buscarCapitaoVigente(), buscarGestorFinanceiroVigente())
                 : new ResumoAprovacaoResposta(false, null, false, false, List.of());
         RequisitosEnvioResposta requisitos = autorizado
                 ? avaliarRequisitosEnvio(itensRev, orcamentosRev, cobertura)
@@ -933,8 +1047,38 @@ public class SolicitacaoCompraService {
                 List.copyOf(itensSemCobertura));
     }
 
-    private ResumoAprovacaoResposta montarResumoAprovacao(List<AprovacaoCompra> lista, Usuario capitaoVigente,
-            Usuario financeiroVigente) {
+    private ResumoAprovacaoResposta montarResumoAprovacao(List<AprovacaoCompra> lista, boolean revisaoEmAnalise,
+            Usuario capitaoVigente, Usuario financeiroVigente) {
+        if (!revisaoEmAnalise) {
+            Map<PapelAprovador, AprovacaoCompra> ultimaPorPapel = new HashMap<>();
+            for (AprovacaoCompra ap : lista) {
+                ultimaPorPapel.put(ap.getPapelAprovador(), ap);
+            }
+            List<DecisaoAprovacaoResposta> decisoesDto = new ArrayList<>(lista.size());
+            for (AprovacaoCompra ap : lista) {
+                AprovacaoCompra ultima = ultimaPorPapel.get(ap.getPapelAprovador());
+                boolean vigente = ultima == ap;
+                boolean substituidaPorTitular = ultima != null
+                        && !ap.getAprovador().getId().equals(ultima.getAprovador().getId());
+                decisoesDto.add(new DecisaoAprovacaoResposta(
+                        ap.getId(),
+                        ap.getPapelAprovador(),
+                        Resumo.de(ap.getAprovador()),
+                        ap.getDecisao(),
+                        ap.getOrcamentoId(),
+                        ap.getJustificativa(),
+                        ap.getDecididoEm(),
+                        vigente,
+                        substituidaPorTitular));
+            }
+            return new ResumoAprovacaoResposta(
+                    financeiroVigente == null,
+                    false,
+                    false,
+                    false,
+                    decisoesDto);
+        }
+
         Map<PapelAprovador, AprovacaoCompra> ultimaDoTitular = new HashMap<>();
         for (AprovacaoCompra ap : lista) {
             Usuario titular = ap.getPapelAprovador() == PapelAprovador.CAPITAO ? capitaoVigente : financeiroVigente;
@@ -987,7 +1131,7 @@ public class SolicitacaoCompraService {
                 PoliticaFinanceira.podeRetirarDaAnalise(ator, s),
                 PoliticaFinanceira.podePrepararNovaRevisao(ator, s, compraPaga),
                 s.getStatus() == StatusCompra.AGUARDANDO_APROVACAO
-                        && ((ator.isAtivo() && ator.getPerfil() == Perfil.CAPITAO_ADMIN) || ator.isGestorFinanceiro()),
+                        && PoliticaFinanceira.papelAprovadorDe(ator) != null,
                 PoliticaFinanceira.podeCancelarSolicitacao(ator, s),
                 financeiro && s.getStatus() == StatusCompra.APROVADA,
                 financeiro && s.getStatus() == StatusCompra.REALIZADA_PAGA,

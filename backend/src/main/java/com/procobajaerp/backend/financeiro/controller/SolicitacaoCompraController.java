@@ -25,6 +25,7 @@ import com.procobajaerp.backend.financeiro.dto.EditarSolicitacaoRequisicao;
 import com.procobajaerp.backend.financeiro.dto.HistoricoSolicitacaoResposta;
 import com.procobajaerp.backend.financeiro.dto.MotivoOpcionalRequisicao;
 import com.procobajaerp.backend.financeiro.dto.OpcoesFinanceiroResposta;
+import com.procobajaerp.backend.financeiro.dto.RegistrarDecisaoRequisicao;
 import com.procobajaerp.backend.financeiro.dto.SalvarOrcamentoRequisicao;
 import com.procobajaerp.backend.financeiro.dto.SolicitacaoDetalheResposta;
 import com.procobajaerp.backend.financeiro.dto.SolicitacaoResumoResposta;
@@ -126,5 +127,11 @@ public class SolicitacaoCompraController {
     public SolicitacaoDetalheResposta cancelar(@AuthenticationPrincipal UsuarioAutenticado eu, @PathVariable Long id,
             @Valid @RequestBody CancelarSolicitacaoRequisicao dados) {
         return solicitacoes.cancelar(eu.getId(), id, dados);
+    }
+
+    @PostMapping("/solicitacoes/{id}/decisoes")
+    public SolicitacaoDetalheResposta decidir(@AuthenticationPrincipal UsuarioAutenticado eu, @PathVariable Long id,
+            @Valid @RequestBody RegistrarDecisaoRequisicao dados) {
+        return solicitacoes.decidir(eu.getId(), id, dados);
     }
 }

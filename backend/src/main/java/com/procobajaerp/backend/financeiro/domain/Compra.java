@@ -48,6 +48,12 @@ public class Compra {
         this.orcamentoEscolhidoId = orcamentoEscolhidoId;
     }
 
+    public void atualizarAprovacao(int revisaoAprovada, Long orcamentoEscolhidoId) {
+        this.revisaoAprovada = revisaoAprovada;
+        this.orcamentoEscolhidoId = orcamentoEscolhidoId;
+        this.dataPrevistaPagamento = null;
+    }
+
     public Long getId() {
         return id;
     }

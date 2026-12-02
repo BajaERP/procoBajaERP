@@ -16,6 +16,19 @@ public final class PoliticaFinanceira {
         return ator.isAtivo() && (ator.getPerfil() == Perfil.CAPITAO_ADMIN || ator.isGestorFinanceiro());
     }
 
+    public static PapelAprovador papelAprovadorDe(Usuario ator) {
+        if (!ator.isAtivo()) {
+            return null;
+        }
+        if (ator.getPerfil() == Perfil.CAPITAO_ADMIN) {
+            return PapelAprovador.CAPITAO;
+        }
+        if (ator.isGestorFinanceiro()) {
+            return PapelAprovador.GESTOR_FINANCEIRO;
+        }
+        return null;
+    }
+
     public static boolean podeSolicitarCompra(Usuario ator) {
         if (!ator.isAtivo()) {
             return false;
