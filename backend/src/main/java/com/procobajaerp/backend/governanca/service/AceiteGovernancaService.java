@@ -21,6 +21,9 @@ import com.procobajaerp.backend.governanca.domain.SituacaoAceitePessoal;
 import com.procobajaerp.backend.governanca.domain.SituacaoVigencia;
 import com.procobajaerp.backend.governanca.domain.StatusVersaoGovernanca;
 import com.procobajaerp.backend.governanca.domain.VersaoGovernanca;
+import com.procobajaerp.backend.governanca.dto.AcompanhamentoVersaoResposta;
+import com.procobajaerp.backend.governanca.dto.AcompanhamentoVersaoResposta.ItemAcompanhamentoIntegrante;
+import com.procobajaerp.backend.governanca.dto.AcompanhamentoVersaoResposta.TotaisAcompanhamento;
 import com.procobajaerp.backend.governanca.dto.ComprovanteAceiteResposta;
 import com.procobajaerp.backend.governanca.dto.ItemPendenciaGovernancaResposta;
 import com.procobajaerp.backend.governanca.dto.MinhasPendenciasGovernancaResposta;
@@ -232,6 +235,130 @@ public class AceiteGovernancaService {
                 .sorted(Comparator.comparing(ComprovanteAceiteResposta::tituloDocumento, String.CASE_INSENSITIVE_ORDER)
                         .thenComparing(Comparator.comparingInt(ComprovanteAceiteResposta::numeroVersao).reversed()))
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public AcompanhamentoVersaoResposta acompanharVersao(Long atorId, Long versaoId) {
+        Usuario ator = buscarAtorAtivo(atorId);
+        if (!PoliticaGovernanca.administraGovernanca(ator)) {
+            throw new AcessoNegadoException(
+                    "Apenas Capitão e Gestores podem acompanhar Ciência e Aceite da equipe.");
+        }
+
+        VersaoGovernanca v = versoes.buscarCompleta(versaoId)
+                .orElseThrow(() -> new NaoEncontradoException("Versão de governança não encontrada."));
+        if (v.getStatus() == StatusVersaoGovernanca.RASCUNHO) {
+            throw new ConflitoException(
+                    "Rascunho ainda não publicado não possui acompanhamento de equipe.",
+                    Map.of("codigo", "RASCUNHO_SEM_ACOMPANHAMENTO", "statusAtual", StatusVersaoGovernanca.RASCUNHO.name()));
+        }
+
+        OffsetDateTime agora = relogio.agora();
+        SituacaoVigencia sit = v.situacaoEm(agora);
+        boolean versaoAberta = sit == SituacaoVigencia.VIGENTE || sit == SituacaoVigencia.FUTURA;
+        Long pubLogId = sit == SituacaoVigencia.FUTURA ? buscarIdLogPublicacao(versaoId) : null;
+
+        Map<Long, AceiteGovernanca> aceitesPorUsuario = new HashMap<>();
+        for (AceiteGovernanca a : aceites.listarDaVersao(versaoId)) {
+            aceitesPorUsuario.put(a.getUsuario().getId(), a);
+        }
+
+        List<Usuario> usuariosOrdenados = equipe.listarUsuariosCompletos().stream()
+                .sorted(Comparator.comparing(Usuario::getNome, String.CASE_INSENSITIVE_ORDER)
+                        .thenComparingLong(Usuario::getId))
+                .toList();
+
+        List<ItemAcompanhamentoIntegrante> ativos = new ArrayList<>();
+        List<ItemAcompanhamentoIntegrante> inativos = new ArrayList<>();
+
+        int elegiveisAtivos = 0;
+        int cienciaRegistrada = 0;
+        int aceitesConcluidos = 0;
+        int cientesSemAceite = 0;
+        int pendentes = 0;
+
+        for (Usuario u : usuariosOrdenados) {
+            AceiteGovernanca reg = aceitesPorUsuario.get(u.getId());
+            boolean temConfirmacao = reg != null && (reg.getCienciaEm() != null || reg.getAceiteEm() != null);
+
+            if (!u.isAtivo()) {
+                if (temConfirmacao) {
+                    SituacaoAceitePessoal sitInativo = reg.getAceiteEm() != null
+                            ? SituacaoAceitePessoal.ACEITO
+                            : SituacaoAceitePessoal.DISPENSADA_HISTORICA;
+                    inativos.add(new ItemAcompanhamentoIntegrante(
+                            Resumo.de(u),
+                            u.getPerfil().name(),
+                            false,
+                            sitInativo,
+                            reg.getAtribuidaEm(),
+                            reg.getCienciaEm(),
+                            reg.getAceiteEm()));
+                }
+                continue;
+            }
+
+            boolean elegivel = versaoAberta && ehElegivelParaConfirmacao(u, v, reg, agora, pubLogId);
+            if (elegivel) {
+                elegiveisAtivos++;
+                SituacaoAceitePessoal sitAtivo = derivarSituacaoAceite(v, reg, true, agora);
+                if (reg != null && reg.getCienciaEm() != null) {
+                    cienciaRegistrada++;
+                }
+                if (reg != null && reg.getAceiteEm() != null) {
+                    aceitesConcluidos++;
+                } else {
+                    pendentes++;
+                    if (reg != null && reg.getCienciaEm() != null) {
+                        cientesSemAceite++;
+                    }
+                }
+                ativos.add(new ItemAcompanhamentoIntegrante(
+                        Resumo.de(u),
+                        u.getPerfil().name(),
+                        true,
+                        sitAtivo,
+                        reg == null ? null : reg.getAtribuidaEm(),
+                        reg == null ? null : reg.getCienciaEm(),
+                        reg == null ? null : reg.getAceiteEm()));
+            } else if (temConfirmacao) {
+                if (reg.getCienciaEm() != null) {
+                    cienciaRegistrada++;
+                }
+                if (reg.getAceiteEm() != null) {
+                    aceitesConcluidos++;
+                }
+                SituacaoAceitePessoal sitHist = reg.getAceiteEm() != null
+                        ? SituacaoAceitePessoal.ACEITO
+                        : SituacaoAceitePessoal.DISPENSADA_HISTORICA;
+                ativos.add(new ItemAcompanhamentoIntegrante(
+                        Resumo.de(u),
+                        u.getPerfil().name(),
+                        true,
+                        sitHist,
+                        reg.getAtribuidaEm(),
+                        reg.getCienciaEm(),
+                        reg.getAceiteEm()));
+            }
+        }
+
+        return new AcompanhamentoVersaoResposta(
+                v.getId(),
+                v.getNumeroVersao(),
+                v.getDocumento().getId(),
+                v.getDocumento().getTitulo(),
+                sit,
+                v.getVigenciaInicio(),
+                v.getVigenciaFim(),
+                v.getMotivoFim(),
+                new TotaisAcompanhamento(
+                        elegiveisAtivos,
+                        cienciaRegistrada,
+                        aceitesConcluidos,
+                        cientesSemAceite,
+                        pendentes),
+                ativos,
+                inativos);
     }
 
     boolean ehElegivelParaConfirmacao(Usuario u, VersaoGovernanca v, AceiteGovernanca registro,
