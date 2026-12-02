@@ -171,4 +171,8 @@ public class Usuario {
         return ativo && getPerfil() == Perfil.GESTOR && subsistema != null
                 && "Financeiro".equalsIgnoreCase(subsistema.getNome());
     }
+
+    public OffsetDateTime getCriadoEm() {
+        return criadoEm;
+    }
 }

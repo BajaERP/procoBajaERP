@@ -1,5 +1,7 @@
 package com.procobajaerp.backend.auditoria.repository;
 
+import java.util.List;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
@@ -41,4 +43,11 @@ public interface RegistroDeAuditoriaRepository extends JpaRepository<RegistroDeA
             """)
     Page<RegistroDeAuditoria> listarDoSubsistema(@Param("subsistemaId") Long subsistemaId,
             @Param("entidade") String entidade, @Param("acao") String acao, Pageable pageable);
+
+    @Query("""
+            select r from RegistroDeAuditoria r
+            where upper(r.entidade) = 'USUARIO' and r.registroId = :usuarioId
+            order by r.registradoEm asc, r.id asc
+            """)
+    List<RegistroDeAuditoria> listarHistoricoDoUsuario(Long usuarioId);
 }
