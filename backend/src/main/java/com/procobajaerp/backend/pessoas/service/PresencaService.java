@@ -1,5 +1,7 @@
 package com.procobajaerp.backend.pessoas.service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -7,10 +9,12 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -29,7 +33,12 @@ import com.procobajaerp.backend.pessoas.domain.PoliticaPessoas;
 import com.procobajaerp.backend.pessoas.domain.RegistroPresenca;
 import com.procobajaerp.backend.pessoas.domain.SituacaoPresenca;
 import com.procobajaerp.backend.pessoas.dto.ConfirmarVinculoPresencaRequisicao;
+import com.procobajaerp.backend.pessoas.dto.CorrigirPresencaValidadaRequisicao;
 import com.procobajaerp.backend.pessoas.dto.EditarPresencaRequisicao;
+import com.procobajaerp.backend.pessoas.dto.IndicadoresPresencaResposta;
+import com.procobajaerp.backend.pessoas.dto.IndicadoresPresencaResposta.IndicadorAgregado;
+import com.procobajaerp.backend.pessoas.dto.IndicadoresPresencaResposta.IndicadorIntegrante;
+import com.procobajaerp.backend.pessoas.dto.IndicadoresPresencaResposta.IndicadorSubsistema;
 import com.procobajaerp.backend.pessoas.dto.ItemHistoricoPresencaResposta;
 import com.procobajaerp.backend.pessoas.dto.OpcoesPessoasResposta;
 import com.procobajaerp.backend.pessoas.dto.OpcoesPessoasResposta.CapacidadesModuloPessoas;
@@ -38,6 +47,7 @@ import com.procobajaerp.backend.pessoas.dto.OpcoesPessoasResposta.SubsistemaPess
 import com.procobajaerp.backend.pessoas.dto.RegistrarChamadaLoteRequisicao;
 import com.procobajaerp.backend.pessoas.dto.RegistrarChamadaLoteRequisicao.ItemChamadaRequisicao;
 import com.procobajaerp.backend.pessoas.dto.RegistroPresencaResposta;
+import com.procobajaerp.backend.pessoas.dto.ValidarPresencasRequisicao;
 import com.procobajaerp.backend.pessoas.repository.HistoricoRegistroPresencaRepository;
 import com.procobajaerp.backend.pessoas.repository.RegistroPresencaRepository;
 import com.procobajaerp.backend.shared.AcessoNegadoException;
@@ -339,6 +349,307 @@ public class PresencaService {
         return historicos.listarDoRegistro(id).stream()
                 .map(ItemHistoricoPresencaResposta::de)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<RegistroPresencaResposta> listar(Long atorId, Long usuarioId, Long subsistemaId,
+            SituacaoPresenca situacao, Boolean validado, Boolean vinculoEmRevisao, LocalDate inicio, LocalDate fim) {
+        Usuario ator = equipe.buscarUsuarioCompleto(atorId);
+        if (!ator.isAtivo() || ator.getPerfil() == Perfil.ORIENTADOR) {
+            throw new AcessoNegadoException(
+                    "Orientador consulta apenas indicadores agregados sem registros individuais.");
+        }
+        validarPeriodo(inicio, fim);
+
+        if (ator.getPerfil() == Perfil.MEMBRO && usuarioId != null && !usuarioId.equals(ator.getId())) {
+            throw new AcessoNegadoException("Você só pode consultar os seus próprios registros de presença.");
+        }
+        if (ator.getPerfil() == Perfil.LIDER && subsistemaId != null
+                && (ator.getSubsistema() == null || !subsistemaId.equals(ator.getSubsistema().getId()))) {
+            throw new AcessoNegadoException("Líder só pode consultar registros do próprio Subsistema.");
+        }
+
+        return registros.listarCompletos().stream()
+                .filter(r -> PoliticaPessoas.podeVerPresencaIndividual(ator, r))
+                .filter(r -> usuarioId == null || r.getUsuario().getId().equals(usuarioId))
+                .filter(r -> subsistemaId == null
+                        || (r.getSubsistema() != null && r.getSubsistema().getId().equals(subsistemaId)))
+                .filter(r -> situacao == null || r.getSituacao() == situacao)
+                .filter(r -> validado == null || r.isValidado() == validado)
+                .filter(r -> vinculoEmRevisao == null || r.isVinculoEmRevisao() == vinculoEmRevisao)
+                .filter(r -> inicio == null || !r.getDataRegistro().isBefore(inicio))
+                .filter(r -> fim == null || !r.getDataRegistro().isAfter(fim))
+                .map(RegistroPresencaResposta::de)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public RegistroPresencaResposta buscar(Long atorId, Long id) {
+        Usuario ator = equipe.buscarUsuarioCompleto(atorId);
+        if (!ator.isAtivo() || ator.getPerfil() == Perfil.ORIENTADOR) {
+            throw new AcessoNegadoException(
+                    "Orientador consulta apenas indicadores agregados sem registros individuais.");
+        }
+        RegistroPresenca registro = registros.buscarCompleto(id)
+                .orElseThrow(() -> new NaoEncontradoException("Registro de presença não encontrado."));
+        if (!PoliticaPessoas.podeVerPresencaIndividual(ator, registro)) {
+            throw new AcessoNegadoException("Você não possui acesso a este registro de presença.");
+        }
+        return RegistroPresencaResposta.de(registro);
+    }
+
+    public List<RegistroPresencaResposta> validarEmLote(Long atorId, ValidarPresencasRequisicao dados) {
+        Usuario ator = equipe.buscarUsuarioCompleto(atorId);
+        if (!PoliticaPessoas.administraPessoas(ator)) {
+            throw new AcessoNegadoException("Apenas Capitão ou Gestor pode validar registros de presença.");
+        }
+
+        List<Long> idsUnicos = List.copyOf(new LinkedHashSet<>(dados.ids()));
+        List<Map<String, Object>> errosLote = new ArrayList<>();
+        List<RegistroPresenca> alvos = new ArrayList<>(idsUnicos.size());
+
+        // Lock ordenado por ID evita deadlock; erro em qualquer item aborta todo o lote.
+        List<Long> idsOrdenados = idsUnicos.stream().sorted().toList();
+        for (Long id : idsOrdenados) {
+            registros.travar(id);
+        }
+
+        for (int i = 0; i < idsUnicos.size(); i++) {
+            Long id = idsUnicos.get(i);
+            Optional<RegistroPresenca> opt = registros.buscarCompleto(id);
+            if (opt.isEmpty()) {
+                errosLote.add(erroItemLoteValidacao(i, id, "NAO_ENCONTRADO",
+                        "Registro de presença #" + id + " não encontrado."));
+                continue;
+            }
+            RegistroPresenca r = opt.get();
+            if (r.isValidado()) {
+                errosLote.add(erroItemLoteValidacao(i, id, "JA_VALIDADO",
+                        "Registro #" + id + " já está validado."));
+                continue;
+            }
+            if (r.isVinculoEmRevisao()) {
+                errosLote.add(erroItemLoteValidacao(i, id, "VINCULO_EM_REVISAO",
+                        "Confirme o Subsistema histórico do registro #" + id + " antes de validar."));
+                continue;
+            }
+            alvos.add(r);
+        }
+
+        if (!errosLote.isEmpty()) {
+            throw new RegraDeNegocioException(
+                    "Nenhuma Validação foi aplicada porque " + errosLote.size()
+                            + " registro(s) não atendem aos critérios de validação.",
+                    Map.of("codigo", "LOTE_VALIDACAO_INVALIDO", "itensInvalidos", errosLote));
+        }
+
+        OffsetDateTime agora = OffsetDateTime.now();
+        String obs = normalizar(dados.observacao());
+        for (RegistroPresenca r : alvos) {
+            String antes = snapshotJson(r);
+            r.validar(ator, agora, obs);
+            historicos.save(new HistoricoRegistroPresenca(
+                    r.getId(), ator, "VALIDADA", antes, snapshotJson(r), obs, agora));
+        }
+        registros.flush();
+        historicos.flush();
+        return alvos.stream().map(RegistroPresencaResposta::de).toList();
+    }
+
+    public RegistroPresencaResposta corrigirPosValidacao(Long atorId, Long id,
+            CorrigirPresencaValidadaRequisicao dados) {
+        Usuario ator = equipe.buscarUsuarioCompleto(atorId);
+        if (!PoliticaPessoas.administraPessoas(ator)) {
+            throw new AcessoNegadoException("Apenas Capitão ou Gestor pode corrigir registros já validados.");
+        }
+
+        registros.travar(id).orElseThrow(() -> new NaoEncontradoException("Registro de presença não encontrado."));
+        RegistroPresenca registro = registros.buscarCompleto(id)
+                .orElseThrow(() -> new NaoEncontradoException("Registro de presença não encontrado."));
+        if (!registro.isValidado()) {
+            throw new ConflitoException("Este registro ainda não foi validado; edite pela rota comum.");
+        }
+
+        HorarioResolvido horario = resolverEValidarHorario(registro.getDataRegistro(), null, null, null,
+                new ItemChamadaRequisicao(registro.getUsuario().getId(), dados.situacao(), false,
+                        dados.horaInicio(), dados.horaFim(), dados.dataSaida(), dados.justificativa(),
+                        dados.observacoes(), null, null));
+        if (horario.erroCodigo() != null) {
+            throw new RegraDeNegocioException(horario.erroMensagem(), Map.of("codigo", horario.erroCodigo()));
+        }
+
+        String justificativa = normalizar(dados.justificativa());
+        if (dados.situacao() == SituacaoPresenca.JUSTIFICADA && justificativa == null) {
+            throw new RegraDeNegocioException(
+                    "Informe o motivo para falta Justificada.",
+                    Map.of("codigo", "JUSTIFICATIVA_OBRIGATORIA",
+                            "erros", Map.of("justificativa", "Justificativa obrigatória.")));
+        }
+
+        if (horario.horaInicio() != null && !registro.isVinculoEmRevisao()) {
+            Intervalo novo = new Intervalo(registro.getDataRegistro().atTime(horario.horaInicio()),
+                    horario.dataSaida().atTime(horario.horaFim()));
+            if (sobrepoeExistentes(registro.getUsuario().getId(), registro.getId(), novo)) {
+                throw new RegraDeNegocioException(
+                        "O novo horário sobrepõe outro turno registrado para o mesmo integrante.",
+                        Map.of("codigo", "TURNO_SOBREPOSTO"));
+            }
+        }
+
+        String antes = snapshotJson(registro);
+        String motivo = dados.motivo().strip();
+        registro.atualizarDados(dados.situacao(), horario.horaInicio(), horario.horaFim(), horario.dataSaida(),
+                justificativa, normalizar(dados.observacoes()));
+        registro.limparValidacao();
+        registros.flush();
+        historicos.saveAndFlush(new HistoricoRegistroPresenca(
+                registro.getId(), ator, "CORRIGIDA_POS_VALIDACAO", antes, snapshotJson(registro),
+                motivo, OffsetDateTime.now()));
+        return RegistroPresencaResposta.de(registro);
+    }
+
+    @Transactional(readOnly = true)
+    public IndicadoresPresencaResposta indicadores(Long atorId, LocalDate inicio, LocalDate fim, Long subsistemaId,
+            Long usuarioId) {
+        Usuario ator = equipe.buscarUsuarioCompleto(atorId);
+        if (!ator.isAtivo()) {
+            throw new AcessoNegadoException("Conta inativa.");
+        }
+        validarPeriodo(inicio, fim);
+
+        boolean orientador = ator.getPerfil() == Perfil.ORIENTADOR;
+        if (orientador && usuarioId != null) {
+            throw new AcessoNegadoException(
+                    "Orientador consulta apenas indicadores agregados da equipe e de Subsistemas ativos.");
+        }
+        if (orientador && subsistemaId != null) {
+            equipe.listarSubsistemas().stream()
+                    .filter(s -> s.getId().equals(subsistemaId))
+                    .findFirst()
+                    .ifPresent(s -> {
+                        if (!s.isAtivo()) {
+                            throw new AcessoNegadoException(
+                                    "Orientador consulta apenas indicadores agregados da equipe e de Subsistemas ativos.");
+                        }
+                    });
+        }
+        if (ator.getPerfil() == Perfil.MEMBRO) {
+            if (subsistemaId != null || (usuarioId != null && !usuarioId.equals(ator.getId()))) {
+                throw new AcessoNegadoException("Você só pode consultar os próprios indicadores.");
+            }
+        }
+        if (ator.getPerfil() == Perfil.LIDER && subsistemaId != null
+                && (ator.getSubsistema() == null || !subsistemaId.equals(ator.getSubsistema().getId()))) {
+            throw new AcessoNegadoException("Líder só pode consultar indicadores do próprio Subsistema.");
+        }
+
+        List<RegistroPresenca> validados = registros.listarCompletos().stream()
+                .filter(RegistroPresenca::isValidado)
+                .filter(r -> inicio == null || !r.getDataRegistro().isBefore(inicio))
+                .filter(r -> fim == null || !r.getDataRegistro().isAfter(fim))
+                .filter(r -> subsistemaId == null
+                        || (r.getSubsistema() != null && r.getSubsistema().getId().equals(subsistemaId)))
+                .filter(r -> usuarioId == null || r.getUsuario().getId().equals(usuarioId))
+                .filter(r -> {
+                    if (ator.getPerfil().administraEquipe() || orientador) {
+                        return true;
+                    }
+                    if (ator.getPerfil() == Perfil.LIDER) {
+                        return r.getUsuario().getId().equals(ator.getId())
+                                || (ator.getSubsistema() != null && r.getSubsistema() != null
+                                        && r.getSubsistema().getId().equals(ator.getSubsistema().getId()));
+                    }
+                    return r.getUsuario().getId().equals(ator.getId());
+                })
+                .toList();
+
+        IndicadorAgregado resumoEquipe = calcularAgregado(validados);
+
+        List<IndicadorSubsistema> porSubsistema;
+        if (ator.getPerfil() == Perfil.MEMBRO) {
+            porSubsistema = List.of();
+        } else {
+            Map<Long, List<RegistroPresenca>> agrupadoSub = validados.stream()
+                    .filter(r -> r.getSubsistema() != null)
+                    .collect(Collectors.groupingBy(r -> r.getSubsistema().getId()));
+            List<Subsistema> subsistemasVisiveis = equipe.listarSubsistemas().stream()
+                    .filter(s -> ator.getPerfil().administraEquipe() || (orientador ? s.isAtivo()
+                            : (ator.getSubsistema() != null && ator.getSubsistema().getId().equals(s.getId()))))
+                    .filter(s -> subsistemaId == null || s.getId().equals(subsistemaId))
+                    .sorted(POR_NOME_SUBSISTEMA)
+                    .toList();
+            porSubsistema = subsistemasVisiveis.stream()
+                    .map(s -> new IndicadorSubsistema(
+                            Resumo.de(s),
+                            s.isAtivo(),
+                            calcularAgregado(agrupadoSub.getOrDefault(s.getId(), List.of()))))
+                    .toList();
+        }
+
+        List<IndicadorIntegrante> porIntegrante;
+        if (orientador) {
+            porIntegrante = List.of();
+        } else {
+            Map<Long, List<RegistroPresenca>> agrupadoUser = validados.stream()
+                    .collect(Collectors.groupingBy(r -> r.getUsuario().getId()));
+            porIntegrante = agrupadoUser.values().stream()
+                    .map(lista -> {
+                        Usuario u = lista.get(0).getUsuario();
+                        return new IndicadorIntegrante(
+                                Resumo.de(u),
+                                u.getSubsistema() == null ? null : Resumo.de(u.getSubsistema()),
+                                calcularAgregado(lista));
+                    })
+                    .sorted(Comparator.comparing(i -> i.usuario().nome(), String.CASE_INSENSITIVE_ORDER))
+                    .toList();
+        }
+
+        return new IndicadoresPresencaResposta(inicio, fim, resumoEquipe, porSubsistema, porIntegrante);
+    }
+
+    private static IndicadorAgregado calcularAgregado(List<RegistroPresenca> lista) {
+        long presentes = lista.stream().filter(r -> r.getSituacao() == SituacaoPresenca.PRESENTE).count();
+        long ausentes = lista.stream().filter(r -> r.getSituacao() == SituacaoPresenca.AUSENTE).count();
+        long justificadas = lista.stream().filter(r -> r.getSituacao() == SituacaoPresenca.JUSTIFICADA).count();
+        long elegiveis = presentes + ausentes;
+        boolean possuiDados = elegiveis > 0;
+        BigDecimal freq = possuiDados
+                ? BigDecimal.valueOf(presentes * 100.0).divide(BigDecimal.valueOf(elegiveis), 2, RoundingMode.HALF_UP)
+                : null;
+        String msg = possuiDados ? null : "Sem dados para calcular";
+        long minutos = lista.stream().mapToLong(RegistroPresenca::duracaoMinutos).sum();
+        long presentesSemHorario = lista.stream()
+                .filter(r -> r.getSituacao() == SituacaoPresenca.PRESENTE && r.getHoraInicio() == null)
+                .count();
+        return new IndicadorAgregado(
+                lista.size(),
+                presentes,
+                ausentes,
+                justificadas,
+                elegiveis,
+                possuiDados,
+                freq,
+                msg,
+                minutos,
+                presentesSemHorario);
+    }
+
+    private static Map<String, Object> erroItemLoteValidacao(int indice, Long registroId, String codigo,
+            String mensagem) {
+        Map<String, Object> erro = new LinkedHashMap<>();
+        erro.put("indice", indice);
+        erro.put("registroId", registroId);
+        erro.put("codigo", codigo);
+        erro.put("mensagem", mensagem);
+        return erro;
+    }
+
+    private static void validarPeriodo(LocalDate inicio, LocalDate fim) {
+        if (inicio != null && fim != null && inicio.isAfter(fim)) {
+            throw new RegraDeNegocioException(
+                    "A data inicial não pode ser posterior à data final.",
+                    Map.of("codigo", "PERIODO_INVALIDO", "erros", Map.of("inicio", "Início maior que fim.")));
+        }
     }
 
     private VinculoResolvido resolverVinculoHistorico(Usuario ator, boolean admin, Usuario alvo,
