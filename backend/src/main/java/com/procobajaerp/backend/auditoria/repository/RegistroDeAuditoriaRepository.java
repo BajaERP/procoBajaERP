@@ -50,4 +50,13 @@ public interface RegistroDeAuditoriaRepository extends JpaRepository<RegistroDeA
             order by r.registradoEm asc, r.id asc
             """)
     List<RegistroDeAuditoria> listarHistoricoDoUsuario(Long usuarioId);
+
+    @Query("""
+            select r from RegistroDeAuditoria r
+            where upper(r.entidade) = upper(:entidade) and r.registroId in :registroIds
+            order by r.registradoEm asc, r.id asc
+            """)
+    List<RegistroDeAuditoria> listarDaEntidadeERegistros(
+            @Param("entidade") String entidade,
+            @Param("registroIds") java.util.Collection<Long> registroIds);
 }
