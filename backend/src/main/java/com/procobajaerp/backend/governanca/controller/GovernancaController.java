@@ -20,14 +20,17 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.procobajaerp.backend.governanca.domain.SituacaoVigencia;
 import com.procobajaerp.backend.governanca.dto.AtualizarRascunhoGovernancaRequisicao;
+import com.procobajaerp.backend.governanca.dto.ComprovanteAceiteResposta;
 import com.procobajaerp.backend.governanca.dto.CriarDocumentoGovernancaRequisicao;
 import com.procobajaerp.backend.governanca.dto.CriarRascunhoGovernancaRequisicao;
 import com.procobajaerp.backend.governanca.dto.DocumentoGovernancaDetalhe;
 import com.procobajaerp.backend.governanca.dto.DocumentoGovernancaResumo;
+import com.procobajaerp.backend.governanca.dto.MinhasPendenciasGovernancaResposta;
 import com.procobajaerp.backend.governanca.dto.MotivoGovernancaRequisicao;
 import com.procobajaerp.backend.governanca.dto.OpcoesGovernancaResposta;
 import com.procobajaerp.backend.governanca.dto.PublicarVersaoRequisicao;
 import com.procobajaerp.backend.governanca.dto.VersaoGovernancaDetalhe;
+import com.procobajaerp.backend.governanca.service.AceiteGovernancaService;
 import com.procobajaerp.backend.governanca.service.GovernancaConsultaService;
 import com.procobajaerp.backend.governanca.service.GovernancaEscritaService;
 import com.procobajaerp.backend.seguranca.UsuarioAutenticado;
@@ -38,10 +41,14 @@ public class GovernancaController {
 
     private final GovernancaConsultaService consultas;
     private final GovernancaEscritaService escrita;
+    private final AceiteGovernancaService aceites;
 
-    public GovernancaController(GovernancaConsultaService consultas, GovernancaEscritaService escrita) {
+    public GovernancaController(GovernancaConsultaService consultas,
+            GovernancaEscritaService escrita,
+            AceiteGovernancaService aceites) {
         this.consultas = consultas;
         this.escrita = escrita;
+        this.aceites = aceites;
     }
 
     @GetMapping("/opcoes")
@@ -135,5 +142,38 @@ public class GovernancaController {
             @PathVariable Long id,
             @Valid @RequestBody MotivoGovernancaRequisicao requisicao) {
         return escrita.cancelar(sessao.getId(), id, requisicao);
+    }
+
+    @PostMapping("/versoes/{id}/ciencia")
+    public ComprovanteAceiteResposta registrarCiencia(
+            @AuthenticationPrincipal UsuarioAutenticado sessao,
+            @PathVariable Long id) {
+        return aceites.registrarCiencia(sessao.getId(), id);
+    }
+
+    @PostMapping("/versoes/{id}/aceite")
+    public ComprovanteAceiteResposta registrarAceite(
+            @AuthenticationPrincipal UsuarioAutenticado sessao,
+            @PathVariable Long id) {
+        return aceites.registrarAceite(sessao.getId(), id);
+    }
+
+    @GetMapping("/versoes/{id}/comprovante")
+    public ComprovanteAceiteResposta consultarComprovante(
+            @AuthenticationPrincipal UsuarioAutenticado sessao,
+            @PathVariable Long id) {
+        return aceites.consultarComprovante(sessao.getId(), id);
+    }
+
+    @GetMapping("/minhas-pendencias")
+    public MinhasPendenciasGovernancaResposta minhasPendencias(
+            @AuthenticationPrincipal UsuarioAutenticado sessao) {
+        return aceites.minhasPendencias(sessao.getId());
+    }
+
+    @GetMapping("/meus-aceites")
+    public List<ComprovanteAceiteResposta> meusAceites(
+            @AuthenticationPrincipal UsuarioAutenticado sessao) {
+        return aceites.meusAceites(sessao.getId());
     }
 }
