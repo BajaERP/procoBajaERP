@@ -32,12 +32,14 @@ import com.procobajaerp.backend.eventos.domain.ReuniaoDetalhe;
 import com.procobajaerp.backend.eventos.domain.SituacaoChamadaEvento;
 import com.procobajaerp.backend.eventos.domain.StatusInscricaoCompeticao;
 import com.procobajaerp.backend.eventos.domain.TipoEvento;
+import com.procobajaerp.backend.eventos.domain.TipoLogistica;
 import com.procobajaerp.backend.eventos.dto.AgendaEventosResposta;
 import com.procobajaerp.backend.eventos.dto.CancelarEventoRequisicao;
 import com.procobajaerp.backend.eventos.dto.CapacidadesEventoResposta;
 import com.procobajaerp.backend.eventos.dto.CapacidadesModuloEventosResposta;
 import com.procobajaerp.backend.eventos.dto.CompeticaoEventoRequisicao;
 import com.procobajaerp.backend.eventos.dto.CompeticaoEventoResposta;
+import com.procobajaerp.backend.eventos.dto.DelegarResponsaveisLogisticaRequisicao;
 import com.procobajaerp.backend.eventos.dto.DesignarResponsaveisChamadaRequisicao;
 import com.procobajaerp.backend.eventos.dto.EventoDetalheResposta;
 import com.procobajaerp.backend.eventos.dto.EventoResponsavelResposta;
@@ -111,6 +113,7 @@ public class EventoService {
         return new OpcoesEventosResposta(
                 capacidadesModulo(ator),
                 List.of(TipoEvento.values()),
+                List.of(TipoLogistica.values()),
                 subsistemasAtivos,
                 membrosAtivos);
     }
@@ -334,6 +337,19 @@ public class EventoService {
             throw new RegraDeNegocioException("Informe a lista de responsáveis pelo evento.");
         }
 
+        responsaveis.flush();
+        return montarDetalhe(evento, ator);
+    }
+
+    @Transactional
+    public EventoDetalheResposta designarResponsaveisLogistica(
+            Long usuarioId,
+            Long eventoId,
+            DelegarResponsaveisLogisticaRequisicao req) {
+        Usuario ator = buscarAtor(usuarioId);
+        Evento evento = buscarEventoGerenciavelNaoCancelado(
+                ator, eventoId, "Você não tem permissão para delegar logística deste evento.");
+        atualizarPapelOperacional(evento, req.usuarioIds(), false);
         responsaveis.flush();
         return montarDetalhe(evento, ator);
     }
