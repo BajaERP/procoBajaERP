@@ -31,10 +31,10 @@ Contrato compartilhado entre backend e frontend para o Módulo 06 (**Competiçõ
 
 | Tipo | Valores aceitos / expostos | Observações |
 |---|---|---|
-| `TipoEvento` | `REUNIAO`, `TESTE_CAMPO`, `WORKSHOP`, `COMPETICAO`, `OUTRO` | Mapeado em `eventos.tipo` (`tipo_evento`). Subtabelas `reunioes` (`tipo_evento = 'REUNIAO'`) e `competicoes` (`tipo_evento = 'COMPETICAO'`) possuem FK composta `(evento_id, tipo_evento) -> eventos(id, tipo)` e são imutáveis quanto ao `tipo` após criação (`422` se tentar trocar o tipo em edição). |
+| `TipoEvento` | `REUNIAO`, `EVENTO`, `COMPETICAO` | Mapeado em `eventos.tipo` (`tipo_evento`). Subtabelas `reunioes` (`tipo_evento = 'REUNIAO'`) e `competicoes` (`tipo_evento = 'COMPETICAO'`) possuem FK composta `(evento_id, tipo_evento) -> eventos(id, tipo)` e são imutáveis quanto ao `tipo` após criação (`422` se tentar trocar o tipo em edição). |
 | `SituacaoEvento` | `FUTURO`, `EM_ANDAMENTO`, `REALIZADO`, `CANCELADO` | Derivada no servidor: `CANCELADO` se `canceladoEm != null`; caso contrário, compara `agora` com `[inicioEm, fimEm]` (`agora < inicioEm` → `FUTURO`; `fimEm != null && agora >= fimEm` ou `fimEm == null && agora >= inicioEm` → `REALIZADO`; entre `inicioEm` e `fimEm` → `EM_ANDAMENTO`). |
 | `SituacaoChamadaEvento` | `NAO_INICIADA`, `PENDENTE`, `FINALIZADA` | Leitura desacoplada de `participacoes_eventos`: `NAO_INICIADA` quando não há registros; `PENDENTE` quando há registros sem validação final; `FINALIZADA` quando existe ao menos um registro com `validado_em IS NOT NULL`. |
-| `TipoLogistica` | `TRANSPORTE`, `HOSPEDAGEM`, `ALIMENTACAO`, `EQUIPAMENTO`, `OUTRO` | Mapeado em `logistica_eventos.tipo` (`tipo_logistica`). |
+| `TipoLogistica` | `INSCRICAO`, `TRANSPORTE`, `HOSPEDAGEM`, `ALIMENTACAO`, `OUTRO` | Mapeado em `logistica_eventos.tipo` (`tipo_logistica`). |
 | `StatusInscricaoCompeticao` | `PENDENTE`, `CONFIRMADA`, `CANCELADA` | Mapeado em `inscricoes_competicao.status` (`varchar(60)`). |
 
 ---
@@ -61,7 +61,7 @@ O servidor filtra os dados, rejeita operações não autorizadas e devolve objet
 **Regras adicionais de escopo e consistência:**
 1. **Regra do Responsável pela chamada (`registraParticipacao`) vs. Logística (`gerenciaLogistica`):** são papéis independentes em `evento_responsaveis`. Quem tem apenas `registraParticipacao: true` não ganha acesso à Logística, e quem tem apenas `gerenciaLogistica: true` não recebe permissão automática de chamada.
 2. **Evento cancelado:** continua visível na agenda (oculto por padrão quando `incluirCancelados=false` em `GET /api/eventos`, ou incluído via `incluirCancelados=true`) e acessível em `GET /api/eventos/{id}`, mantendo íntegros histórico de remarcações, inscrições, logística e resultados para auditoria. Qualquer comando de alteração sobre Evento já cancelado retorna **`422 Unprocessable Content`**.
-3. **Cancelamento de Reunião pelo Líder:** se o Líder tentar cancelar uma `REUNIAO` com `dosGestores == true`, uma `REUNIAO` com mais de um Subsistema (compartilhada) ou um Evento de outro tipo (`TESTE_CAMPO`, `WORKSHOP`, `COMPETICAO`, `OUTRO`), a API responde **`403 Forbidden`**.
+3. **Cancelamento de Reunião pelo Líder:** se o Líder tentar cancelar uma `REUNIAO` com `dosGestores == true`, uma `REUNIAO` com mais de um Subsistema (compartilhada) ou um Evento de outro tipo (`EVENTO`, `COMPETICAO`), a API responde **`403 Forbidden`**.
 
 ### 3.2 Objetos `capacidades`
 
