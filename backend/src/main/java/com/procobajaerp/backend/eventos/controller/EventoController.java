@@ -53,8 +53,9 @@ public class EventoController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fim,
             @RequestParam(required = false) Long subsistemaId,
             @RequestParam(defaultValue = "false") boolean incluirCancelados,
+            @RequestParam(defaultValue = "false") boolean apenasProximos,
             @RequestParam(required = false) String busca) {
-        return eventos.listar(eu.getId(), tipo, inicio, fim, subsistemaId, incluirCancelados, busca);
+        return eventos.listar(eu.getId(), tipo, inicio, fim, subsistemaId, incluirCancelados, apenasProximos, busca);
     }
 
     @GetMapping("/{id}")

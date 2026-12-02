@@ -22,5 +22,6 @@ public record EventoResumoResposta(
         boolean semanal,
         boolean dosGestores,
         List<OpcoesEventosResposta.SubsistemaResumo> subsistemas,
-        CapacidadesEventoResposta capacidades) {
+        CapacidadesEventoResposta capacidades,
+        String referenciaAbertura) {
 }
