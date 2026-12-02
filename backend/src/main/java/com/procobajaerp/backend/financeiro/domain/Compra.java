@@ -54,6 +54,21 @@ public class Compra {
         this.dataPrevistaPagamento = null;
     }
 
+    public void definirPrevisaoPagamento(LocalDate dataPrevistaPagamento, String observacoes) {
+        this.dataPrevistaPagamento = dataPrevistaPagamento;
+        if (observacoes != null) {
+            this.observacoes = observacoes;
+        }
+    }
+
+    public void registrarPagamento(OffsetDateTime realizadaEm, String referenciaPagamento, String observacoes) {
+        this.realizadaEm = realizadaEm;
+        this.referenciaPagamento = referenciaPagamento;
+        if (observacoes != null) {
+            this.observacoes = observacoes;
+        }
+    }
+
     public Long getId() {
         return id;
     }

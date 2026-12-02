@@ -13,6 +13,6 @@ public record CompraResumoSolicitacaoResposta(
         Long valorEfetivoPagoCentavos,
         String referenciaPagamento,
         OrcamentoResposta orcamentoEscolhido,
-        Object previsaoVinculada,
-        List<Object> reembolsos) {
+        PrevisaoVinculadaResumo previsaoVinculada,
+        List<MovimentacaoResposta> reembolsos) {
 }

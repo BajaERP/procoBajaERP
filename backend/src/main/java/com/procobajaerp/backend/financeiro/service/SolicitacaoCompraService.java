@@ -35,12 +35,14 @@ import com.procobajaerp.backend.financeiro.domain.EscopoCompra;
 import com.procobajaerp.backend.financeiro.domain.EventoFinanceiroRef;
 import com.procobajaerp.backend.financeiro.domain.Fornecedor;
 import com.procobajaerp.backend.financeiro.domain.HistoricoSolicitacaoCompra;
+import com.procobajaerp.backend.financeiro.domain.MovimentacaoFinanceira;
 import com.procobajaerp.backend.financeiro.domain.OrcamentoCompra;
 import com.procobajaerp.backend.financeiro.domain.OrcamentoItem;
 import com.procobajaerp.backend.financeiro.domain.PapelAprovador;
 import com.procobajaerp.backend.financeiro.domain.PoliticaFinanceira;
 import com.procobajaerp.backend.financeiro.domain.RevisaoSolicitacaoCompra;
 import com.procobajaerp.backend.financeiro.domain.RevisaoSubsistema;
+import com.procobajaerp.backend.financeiro.domain.SituacaoPrevisaoFinanceira;
 import com.procobajaerp.backend.financeiro.domain.SolicitacaoCompra;
 import com.procobajaerp.backend.financeiro.domain.SolicitacaoItem;
 import com.procobajaerp.backend.financeiro.domain.StatusCompra;
@@ -62,8 +64,10 @@ import com.procobajaerp.backend.financeiro.dto.HistoricoSolicitacaoResposta.Item
 import com.procobajaerp.backend.financeiro.dto.ItemSolicitacaoRequisicao;
 import com.procobajaerp.backend.financeiro.dto.ItemSolicitacaoResposta;
 import com.procobajaerp.backend.financeiro.dto.MotivoOpcionalRequisicao;
+import com.procobajaerp.backend.financeiro.dto.MovimentacaoResposta;
 import com.procobajaerp.backend.financeiro.dto.OpcoesFinanceiroResposta;
 import com.procobajaerp.backend.financeiro.dto.OrcamentoResposta;
+import com.procobajaerp.backend.financeiro.dto.PrevisaoVinculadaResumo;
 import com.procobajaerp.backend.financeiro.dto.RegistrarDecisaoRequisicao;
 import com.procobajaerp.backend.financeiro.dto.RequisitosEnvioResposta;
 import com.procobajaerp.backend.financeiro.dto.ResumoAprovacaoResposta;
@@ -77,8 +81,10 @@ import com.procobajaerp.backend.financeiro.repository.CompraRepository;
 import com.procobajaerp.backend.financeiro.repository.EventoFinanceiroRepository;
 import com.procobajaerp.backend.financeiro.repository.FornecedorRepository;
 import com.procobajaerp.backend.financeiro.repository.HistoricoSolicitacaoCompraRepository;
+import com.procobajaerp.backend.financeiro.repository.MovimentacaoFinanceiraRepository;
 import com.procobajaerp.backend.financeiro.repository.OrcamentoCompraRepository;
 import com.procobajaerp.backend.financeiro.repository.OrcamentoItemRepository;
+import com.procobajaerp.backend.financeiro.repository.PrevisaoFinanceiraRepository;
 import com.procobajaerp.backend.financeiro.repository.RevisaoSolicitacaoCompraRepository;
 import com.procobajaerp.backend.financeiro.repository.RevisaoSubsistemaRepository;
 import com.procobajaerp.backend.financeiro.repository.SolicitacaoCompraRepository;
@@ -114,6 +120,8 @@ public class SolicitacaoCompraService {
     private final AprovacaoCompraRepository aprovacoes;
     private final HistoricoSolicitacaoCompraRepository historicos;
     private final CompraRepository compras;
+    private final MovimentacaoFinanceiraRepository movimentacoes;
+    private final PrevisaoFinanceiraRepository previsoes;
     private final FornecedorRepository fornecedores;
     private final CategoriaFinanceiraRepository categorias;
     private final EventoFinanceiroRepository eventos;
@@ -128,6 +136,8 @@ public class SolicitacaoCompraService {
             AprovacaoCompraRepository aprovacoes,
             HistoricoSolicitacaoCompraRepository historicos,
             CompraRepository compras,
+            MovimentacaoFinanceiraRepository movimentacoes,
+            PrevisaoFinanceiraRepository previsoes,
             FornecedorRepository fornecedores,
             CategoriaFinanceiraRepository categorias,
             EventoFinanceiroRepository eventos,
@@ -141,6 +151,8 @@ public class SolicitacaoCompraService {
         this.aprovacoes = aprovacoes;
         this.historicos = historicos;
         this.compras = compras;
+        this.movimentacoes = movimentacoes;
+        this.previsoes = previsoes;
         this.fornecedores = fornecedores;
         this.categorias = categorias;
         this.eventos = eventos;
@@ -580,6 +592,19 @@ public class SolicitacaoCompraService {
         }
 
         String motivo = dados == null ? null : normalizar(dados.motivo());
+        if (statusAnterior == StatusCompra.APROVADA) {
+            compras.findBySolicitacaoId(id).ifPresent(compra -> previsoes
+                    .buscarPorCompraNaoCancelada(compra.getId(), SituacaoPrevisaoFinanceira.CANCELADA)
+                    .ifPresent(prev -> {
+                        if (prev.getSituacao() == SituacaoPrevisaoFinanceira.PENDENTE) {
+                            String motivoPrev = motivo != null ? motivo
+                                    : "Cancelada automaticamente na reabertura para a Revisão #"
+                                            + (solicitacao.getRevisaoAtual() + 1);
+                            prev.cancelar(ator, OffsetDateTime.now(), motivoPrev);
+                            previsoes.flush();
+                        }
+                    }));
+        }
         return clonarParaNovaRevisao(ator, solicitacao, statusAnterior, motivo);
     }
 
@@ -988,7 +1013,8 @@ public class SolicitacaoCompraService {
                 : orcamentosRev.stream()
                         .filter(o -> o.getId().equals(compra.getOrcamentoEscolhidoId()))
                         .findFirst()
-                        .orElseGet(() -> orcamentos.findById(compra.getOrcamentoEscolhidoId()).orElse(null));
+                        .orElseGet(() -> orcamentos.buscarDaRevisao(compra.getOrcamentoEscolhidoId(),
+                                compra.getSolicitacaoId(), compra.getRevisaoAprovada()).orElse(null));
         Long valorAprovado = escolhido == null ? null : ValoresBrl.paraCentavos(escolhido.getValorTotal());
         OrcamentoResposta orcamentoEscolhidoDto = escolhido == null ? null
                 : new OrcamentoResposta(
@@ -1001,17 +1027,25 @@ public class SolicitacaoCompraService {
                         escolhido.getObservacoes(),
                         List.of(),
                         true);
+        MovimentacaoFinanceira pagAtivo = movimentacoes.buscarAtivaDaCompra(compra.getId()).orElse(null);
+        PrevisaoVinculadaResumo previsaoDto = previsoes
+                .buscarPorCompraNaoCancelada(compra.getId(), SituacaoPrevisaoFinanceira.CANCELADA)
+                .map(PrevisaoVinculadaResumo::de)
+                .orElse(null);
+        List<MovimentacaoResposta> reembolsosDto = movimentacoes.listarReembolsosDaCompra(compra.getId()).stream()
+                .map(MovimentacaoResposta::de)
+                .toList();
         return new CompraResumoSolicitacaoResposta(
                 compra.getId(),
                 compra.getRevisaoAprovada(),
                 compra.getRealizadaEm(),
                 compra.getDataPrevistaPagamento(),
                 valorAprovado,
-                null,
+                pagAtivo == null ? null : ValoresBrl.paraCentavos(pagAtivo.getValor()),
                 compra.getReferenciaPagamento(),
                 orcamentoEscolhidoDto,
-                null,
-                List.of());
+                previsaoDto,
+                reembolsosDto);
     }
 
     private RequisitosEnvioResposta avaliarRequisitosEnvio(List<SolicitacaoItem> itensRev,
