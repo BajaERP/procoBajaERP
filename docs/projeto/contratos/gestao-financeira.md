@@ -43,7 +43,7 @@ Contrato compartilhado entre backend e frontend para o Módulo 03 (**Gestão Fin
 | **Solicitação** | `solicitacoes_compra` | Cabeçalho único do pedido de compra (`id`, `solicitante`, `status`, `revisaoAtual`, `criadaEm`, `enviadaEm`). Acompanha todo o ciclo da ideia ao pagamento ou cancelamento. |
 | **Revisão** | `revisoes_solicitacoes_compra`, `solicitacoes_itens`, `solicitacoes_compra_subsistemas` | Rodada versionada (`numeroRevisao >= 1`) da Solicitação com snapshot de `titulo`, `descricao`, `escopo`, `subsistemaIds`, `eventoId`, itens e observações. Revisão enviada (`enviadaEm != null`) é **imutável**. |
 | **Orçamento** | `orcamentos_compra`, `orcamentos_itens` | Cotação de um `Fornecedor` vinculada a uma Revisão (`moeda = "BRL"`, `valorTotalCentavos` já com frete incluído, `linkOrcamento`, cobertura explícita dos itens e quantidades daquela Revisão via `orcamentos_itens`). |
-| **Decisão** | `aprovacoes_compra` | Registro append-only de deliberação de `CAPITAO` ou `FINANCEIRO` sobre uma Revisão (`APROVADA` apontando para um `orcamentoId` da mesma Revisão, ou `REPROVADA` com `justificativa`). |
+| **Decisão** | `aprovacoes_compra` | Registro append-only de deliberação de `CAPITAO` ou `GESTOR_FINANCEIRO` sobre uma Revisão (`APROVADA` apontando para um `orcamentoId` da mesma Revisão, ou `REPROVADA` com `justificativa`). |
 | **Compra** | `compras` | Registro criado automaticamente quando a Revisão atinge aprovação conjunta válida (`solicitacao_id` único). Guarda `revisaoAprovada`, `orcamentoEscolhidoId`, `dataPrevistaPagamento`, `realizadaEm` e `referenciaPagamento`. |
 | **Movimentação** | `movimentacoes_financeiras` | Lançamento efetivo no caixa (`ENTRADA` ou `SAIDA`, sempre `valorCentavos > 0`). Pode ser **avulsa** (`compraId == null && reembolsoDaCompraId == null`), **Pagamento de Compra** (`SAIDA` com `compraId != null`, no máximo 1 `ATIVA` por Compra via `ux_movimentacoes_pagamento_ativo_por_compra`) ou **Reembolso de Compra** (`ENTRADA` com `reembolsoDaCompraId != null` e `compraId == null`). Nunca é excluída; pode ser cancelada com justificativa, autor e data. |
 | **Previsão** | `previsoes_financeiras` | Expectativa futura de caixa (`PENDENTE`, `REALIZADA`, `CANCELADA`). Pode ser **avulsa** ou **vinculada a uma Compra** (`compraId != null`, sempre `SAIDA`, única não cancelada via `ux_previsao_compra_nao_cancelada`). Apenas `PENDENTE` entra na Previsão de caixa. |
@@ -54,7 +54,7 @@ Contrato compartilhado entre backend e frontend para o Módulo 03 (**Gestão Fin
 |---|---|---|
 | `EscopoCompra` | `GERAL`, `SUBSISTEMAS` | `GERAL` é restrito a Capitão/Gestor (sem subsistemas); `SUBSISTEMAS` vincula 1 ou mais Subsistemas (sem rateio do valor). |
 | `StatusCompra` | `PLANEJADA`, `AGUARDANDO_APROVACAO`, `APROVADA`, `REPROVADA`, `REALIZADA_PAGA`, `CANCELADA` | Estado atual da Solicitação (`solicitacoes_compra.status`). |
-| `PapelAprovador` | `CAPITAO`, `FINANCEIRO` | `CAPITAO` corresponde a `CAPITAO_ADMIN` ativo; `FINANCEIRO` ao `GESTOR` ativo vinculado ao Subsistema `Financeiro`. |
+| `PapelAprovador` | `CAPITAO`, `GESTOR_FINANCEIRO` | `CAPITAO` corresponde a `CAPITAO_ADMIN` ativo; `GESTOR_FINANCEIRO` ao `GESTOR` ativo vinculado ao Subsistema `Financeiro`. |
 | `DecisaoAprovacao` | `APROVADA`, `REPROVADA` | `APROVADA` exige `orcamentoId` da mesma Revisão; `REPROVADA` exige `justificativa` e encerra a análise da Revisão. |
 | `TipoMovimentacao` | `ENTRADA`, `SAIDA` | Deve coincidir com o `tipo` da `CategoriaFinanceira` vinculada (`FK` composta em `V4`). |
 | `SituacaoMovimentacao` | `ATIVA`, `CANCELADA` | Apenas `ATIVA` compõe saldo efetivo e total de gastos/reembolsos. |
@@ -74,7 +74,7 @@ Contrato compartilhado entre backend e frontend para o Módulo 03 (**Gestão Fin
 | **Consultar Solicitações (`GET /api/financeiro/solicitacoes`)** | Todas | Todas (valores e campos sensíveis regidos pela **Regra do Solicitante**) | Próprias ou em que o próprio Subsistema participa (valores pela **Regra do Solicitante**) | Apenas Solicitações com ao menos 1 Subsistema ativo ou `GERAL`, sempre sem valores (`valoresAutorizados: false`) |
 | **Editar Revisão `PLANEJADA`, gerenciar Orçamentos, enviar, retirar ou preparar nova Revisão após `REPROVADA`** | Qualquer Solicitação | Apenas se for o **Solicitante** (ou regras do Solicitante) | Apenas se for o **Solicitante** (do próprio Subsistema) | Não |
 | **Cancelar Solicitação em `PLANEJADA`, `AGUARDANDO_APROVACAO` ou `REPROVADA`** | Qualquer Solicitação (com motivo) | Apenas se for o **Solicitante** (com motivo) | Apenas se for o **Solicitante** (com motivo) | Não |
-| **Decidir Revisão (`APROVADA` / `REPROVADA`)** | `CAPITAO_ADMIN` decide pelo papel `CAPITAO`; `gestorFinanceiro` decide pelo papel `FINANCEIRO` | Não | Não | Não |
+| **Decidir Revisão (`APROVADA` / `REPROVADA`)** | `CAPITAO_ADMIN` decide pelo papel `CAPITAO`; `gestorFinanceiro` decide pelo papel `GESTOR_FINANCEIRO` | Não | Não | Não |
 | **Definir Previsão da Compra, cancelar Compra `APROVADA`, registrar/corrigir Pagamento e registrar Reembolso** | Sim | Não | Não | Não |
 | **Consultar e operar Caixa (`movimentacoes`), Previsões (`previsoes`), Categorias, Saldo e Relatórios (`resumo`, `relatorios/gastos`, `eventos/{eventoId}/registros`)** | Sim | **Não** (`403 Forbidden`) | **Não** (`403 Forbidden`) | **Não** (`403 Forbidden`) |
 | **Cadastrar Fornecedor** | Sim (CRUD completo) | Pode criar na preparação da Solicitação; não edita/desativa nem vê `documentoFiscal`/`contato`/`observacoes` restritos | Pode criar na preparação da Solicitação; não vê dados restritos | Não |
@@ -119,7 +119,7 @@ O servidor calcula `valoresAutorizados: boolean` por usuário autenticado e esta
   - `podeEnviarParaAprovacao: boolean` (`true` quando `status == PLANEJADA` e há permissão de edição, ainda que requisitos de envio estejam pendentes — detalhados em `requisitosEnvioPendentes`)
   - `podeRetirarDaAnalise: boolean` (`status == AGUARDANDO_APROVACAO` para Solicitante, Capitão ou Gestor Financeiro)
   - `podePrepararNovaRevisao: boolean` (`status == REPROVADA` para Solicitante, Capitão ou Gestor Financeiro; ou `status == APROVADA` antes do pagamento para Capitão ou Gestor Financeiro)
-  - `podeAprovarOuReprovar: boolean` (`status == AGUARDANDO_APROVACAO` e ator ocupa `CAPITAO` ou `FINANCEIRO`)
+  - `podeAprovarOuReprovar: boolean` (`status == AGUARDANDO_APROVACAO` e ator ocupa `CAPITAO` ou `GESTOR_FINANCEIRO`)
   - `podeCancelar: boolean` (`status` em `PLANEJADA`/`AGUARDANDO_APROVACAO`/`REPROVADA` para Solicitante ou Capitão/Gestor Financeiro; em `APROVADA` sem Pagamento ativo, apenas Capitão/Gestor Financeiro)
   - `podeRegistrarPagamento: boolean` (`status == APROVADA` e ator opera financeiro)
   - `podeCorrigirPagamento: boolean` (`status == REALIZADA_PAGA` e ator opera financeiro)
@@ -161,10 +161,10 @@ O servidor calcula `valoresAutorizados: boolean` por usuário autenticado e esta
 
 1. **Titulares vigentes no momento da decisão:**
    - Papel `CAPITAO`: exige usuário autenticado ativo com `Perfil.CAPITAO_ADMIN`.
-   - Papel `FINANCEIRO`: exige usuário autenticado ativo com `isGestorFinanceiro() == true` (`Perfil.GESTOR` + Subsistema `Financeiro`). Se não houver titular vinculado/ativo no Subsistema `Financeiro`, a Solicitação exibe `gestorFinanceiroAusente: true`.
+   - Papel `GESTOR_FINANCEIRO`: exige usuário autenticado ativo com `isGestorFinanceiro() == true` (`Perfil.GESTOR` + Subsistema `Financeiro`). Se não houver titular vinculado/ativo no Subsistema `Financeiro`, a Solicitação exibe `gestorFinanceiroAusente: true`.
 2. **Persistência das decisões (`aprovacoes_compra` · `V11`):**
    - A `V11` removeu o índice único antigo `(solicitacao_id, revisao_solicitacao, papel_aprovador)`, tornando `aprovacoes_compra` um histórico **append-only** ordenado por `(decidido_em DESC, id DESC)`.
-   - Quando um usuário com papel `CAPITAO` ou `FINANCEIRO` decide na Revisão atual (`AGUARDANDO_APROVACAO`), o backend verifica com lock pessimista na Solicitação:
+   - Quando um usuário com papel `CAPITAO` ou `GESTOR_FINANCEIRO` decide na Revisão atual (`AGUARDANDO_APROVACAO`), o backend verifica com lock pessimista na Solicitação:
      - Enquanto `status == AGUARDANDO_APROVACAO`, o titular vigente de cada papel pode alterar sua escolha de Orçamento (por exemplo, para resolver uma divergência) ou registrar `REPROVADA`: o servidor grava uma nova linha append-only em `aprovacoes_compra`, de modo que a linha anterior daquele papel passe a ser retornada com `vigente: false`.
      - Apenas o reenvio idêntico da **exata mesma** combinação `(decisao, orcamentoId)` já vigente para o mesmo titular naquela Revisão é rejeitado com `409 Conflict`.
      - Se uma decisão anterior do papel nesta Revisão foi tomada por um **titular anterior** (que deixou o cargo de Capitão por sucessão ou deixou o vínculo de Gestor Financeiro), o sistema **conserva o registro anterior intacto** e exige a decisão do **novo titular vigente**; na leitura, a decisão do titular anterior aparece com `vigente: false` (`substituidaPorTrocaTitular: true`), e aquele papel segue pendente até o titular atual decidir.
@@ -349,8 +349,8 @@ Cancela a Solicitação em `PLANEJADA`, `AGUARDANDO_APROVACAO` ou `REPROVADA`, e
 ### 6.3 Aprovações e Reprovações (`#99`)
 
 #### `POST /api/financeiro/solicitacoes/{id}/decisoes`
-Registra a decisão do titular vigente de `CAPITAO` ou `FINANCEIRO` na Revisão atual (`AGUARDANDO_APROVACAO`).
-- **Autorização:** `CAPITAO_ADMIN` (como `CAPITAO`) ou `GESTOR` ativo vinculado ao Subsistema `Financeiro` (como `FINANCEIRO`).
+Registra a decisão do titular vigente de `CAPITAO` ou `GESTOR_FINANCEIRO` na Revisão atual (`AGUARDANDO_APROVACAO`).
+- **Autorização:** `CAPITAO_ADMIN` (como `CAPITAO`) ou `GESTOR` ativo vinculado ao Subsistema `Financeiro` (como `GESTOR_FINANCEIRO`).
 - **Corpo:** `{ decisao: "APROVADA" | "REPROVADA", orcamentoId?: number | null, justificativa?: string | null }`
   - `decisao == "APROVADA"` → exige `orcamentoId` pertencente à `(id, revisaoAtual)`.
   - `decisao == "REPROVADA"` → exige `justificativa` não vazia; `orcamentoId` deve ser `null`.
@@ -589,7 +589,7 @@ Cenário: Solicitação `#42` na Revisão `1` (`AGUARDANDO_APROVACAO`). O Capit�
       },
       {
         "id": 503,
-        "papel": "FINANCEIRO",
+        "papel": "GESTOR_FINANCEIRO",
         "aprovador": { "id": 4, "nome": "Marina Souza" },
         "decisao": "APROVADA",
         "orcamentoId": 302,
