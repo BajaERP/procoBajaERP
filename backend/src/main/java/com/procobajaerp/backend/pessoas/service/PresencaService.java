@@ -2,10 +2,13 @@ package com.procobajaerp.backend.pessoas.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -79,6 +82,7 @@ public class PresencaService {
     private final RegistroDeAuditoriaRepository auditorias;
     private final CatalogoEquipeService equipe;
     private final JsonMapper json;
+    private final Clock relogio;
 
     public PresencaService(RegistroPresencaRepository registros,
             HistoricoRegistroPresencaRepository historicos,
@@ -86,7 +90,8 @@ public class PresencaService {
             ContextoEventoLeituraService contextoEventos,
             RegistroDeAuditoriaRepository auditorias,
             CatalogoEquipeService equipe,
-            JsonMapper json) {
+            JsonMapper json,
+            Clock relogio) {
         this.registros = registros;
         this.historicos = historicos;
         this.participacoes = participacoes;
@@ -94,6 +99,7 @@ public class PresencaService {
         this.auditorias = auditorias;
         this.equipe = equipe;
         this.json = json;
+        this.relogio = relogio;
     }
 
     @Transactional(readOnly = true)
@@ -521,11 +527,19 @@ public class PresencaService {
     @Transactional(readOnly = true)
     public IndicadoresPresencaResposta indicadores(Long atorId, LocalDate inicio, LocalDate fim, Long subsistemaId,
             Long usuarioId) {
+        return indicadores(atorId, null, inicio, fim, subsistemaId, usuarioId);
+    }
+
+    @Transactional(readOnly = true)
+    public IndicadoresPresencaResposta indicadores(Long atorId, String mes, LocalDate inicio, LocalDate fim,
+            Long subsistemaId, Long usuarioId) {
         Usuario ator = equipe.buscarUsuarioCompleto(atorId);
         if (!ator.isAtivo()) {
             throw new AcessoNegadoException("Conta inativa.");
         }
-        validarPeriodo(inicio, fim);
+        PeriodoIndicadores periodo = resolverPeriodo(mes, inicio, fim);
+        LocalDate inicioEfetivo = periodo.inicio();
+        LocalDate fimEfetivo = periodo.fim();
 
         boolean orientador = ator.getPerfil() == Perfil.ORIENTADOR;
         if (orientador && usuarioId != null) {
@@ -590,8 +604,8 @@ public class PresencaService {
         }
 
         List<PontoIndicador> validados = base.stream()
-                .filter(r -> inicio == null || !r.data().isBefore(inicio))
-                .filter(r -> fim == null || !r.data().isAfter(fim))
+                .filter(r -> inicioEfetivo == null || !r.data().isBefore(inicioEfetivo))
+                .filter(r -> fimEfetivo == null || !r.data().isAfter(fimEfetivo))
                 .filter(r -> subsistemaId == null
                         || (r.subsistema() != null && r.subsistema().getId().equals(subsistemaId)))
                 .filter(r -> usuarioId == null || r.usuario().getId().equals(usuarioId))
@@ -649,7 +663,7 @@ public class PresencaService {
                     .toList();
         }
 
-        return new IndicadoresPresencaResposta(inicio, fim, resumoEquipe, porSubsistema, porIntegrante);
+        return new IndicadoresPresencaResposta(inicioEfetivo, fimEfetivo, resumoEquipe, porSubsistema, porIntegrante);
     }
 
     private static IndicadorAgregado calcularAgregado(List<PontoIndicador> lista) {
@@ -691,6 +705,34 @@ public class PresencaService {
         erro.put("codigo", codigo);
         erro.put("mensagem", mensagem);
         return erro;
+    }
+
+    private PeriodoIndicadores resolverPeriodo(String mes, LocalDate inicio, LocalDate fim) {
+        boolean temMes = mes != null && !mes.isBlank();
+        if (temMes && (inicio != null || fim != null)) {
+            throw new RegraDeNegocioException(
+                    "Informe o parâmetro mes ou o intervalo inicio/fim, não ambos.",
+                    Map.of("codigo", "PERIODO_INVALIDO", "erros", Map.of("mes", "Conflita com inicio/fim.")));
+        }
+        if (temMes) {
+            try {
+                YearMonth ym = YearMonth.parse(mes.strip());
+                return new PeriodoIndicadores(ym.atDay(1), ym.atEndOfMonth());
+            } catch (DateTimeParseException ex) {
+                throw new RegraDeNegocioException(
+                        "Mês inválido. Use o formato AAAA-MM.",
+                        Map.of("codigo", "MES_INVALIDO", "erros", Map.of("mes", "Formato esperado: AAAA-MM.")));
+            }
+        }
+        if (inicio == null && fim == null) {
+            YearMonth atual = YearMonth.from(CalendarioConfig.hoje(relogio));
+            return new PeriodoIndicadores(atual.atDay(1), atual.atEndOfMonth());
+        }
+        validarPeriodo(inicio, fim);
+        return new PeriodoIndicadores(inicio, fim);
+    }
+
+    private record PeriodoIndicadores(LocalDate inicio, LocalDate fim) {
     }
 
     private static void validarPeriodo(LocalDate inicio, LocalDate fim) {
