@@ -1,11 +1,15 @@
 package com.procobajaerp.backend.documentacao.controller;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import jakarta.validation.Valid;
 
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -20,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.procobajaerp.backend.documentacao.domain.ConfidencialidadeDocumento;
+import com.procobajaerp.backend.documentacao.drive.DriveArmazenamentoPort;
 import com.procobajaerp.backend.documentacao.dto.AlterarCategoriaDocumentoRequisicao;
 import com.procobajaerp.backend.documentacao.dto.AtualizarSubsistemasDocumentoRequisicao;
 import com.procobajaerp.backend.documentacao.dto.BibliotecaDocumentosResposta;
@@ -31,11 +36,14 @@ import com.procobajaerp.backend.documentacao.dto.HistoricoOperacaoDocumentoRespo
 import com.procobajaerp.backend.documentacao.dto.ImportarDocumentoRequisicao;
 import com.procobajaerp.backend.documentacao.dto.ItemPastaDriveResposta;
 import com.procobajaerp.backend.documentacao.dto.OpcoesDocumentosResposta;
+import com.procobajaerp.backend.documentacao.dto.PublicarVersaoDocumentoRequisicao;
 import com.procobajaerp.backend.documentacao.dto.ReclassificarDocumentoRequisicao;
 import com.procobajaerp.backend.documentacao.dto.SalvarCategoriaDocumentoRequisicao;
+import com.procobajaerp.backend.documentacao.dto.VersaoDocumentoDisponibilidadeResposta;
 import com.procobajaerp.backend.documentacao.service.CategoriaClassificacaoDocumentoService;
 import com.procobajaerp.backend.documentacao.service.DocumentoConsultaService;
 import com.procobajaerp.backend.documentacao.service.DocumentoEnvioImportacaoService;
+import com.procobajaerp.backend.documentacao.service.DocumentoVersaoService;
 import com.procobajaerp.backend.seguranca.UsuarioAutenticado;
 
 @RestController
@@ -45,14 +53,17 @@ public class DocumentoController {
     private final DocumentoConsultaService consulta;
     private final CategoriaClassificacaoDocumentoService categoriasClassificacao;
     private final DocumentoEnvioImportacaoService envioImportacao;
+    private final DocumentoVersaoService versoes;
 
     public DocumentoController(
             DocumentoConsultaService consulta,
             CategoriaClassificacaoDocumentoService categoriasClassificacao,
-            DocumentoEnvioImportacaoService envioImportacao) {
+            DocumentoEnvioImportacaoService envioImportacao,
+            DocumentoVersaoService versoes) {
         this.consulta = consulta;
         this.categoriasClassificacao = categoriasClassificacao;
         this.envioImportacao = envioImportacao;
+        this.versoes = versoes;
     }
 
     @GetMapping("/opcoes")
@@ -179,5 +190,55 @@ public class DocumentoController {
             @AuthenticationPrincipal UsuarioAutenticado eu,
             @Valid @RequestBody ImportarDocumentoRequisicao requisicao) {
         return envioImportacao.importar(eu.getId(), requisicao);
+    }
+
+    @PostMapping(value = "/{id}/versoes", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public DocumentoDetalheResposta publicarNovaVersao(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long id,
+            @RequestPart("arquivo") MultipartFile arquivo,
+            @RequestPart(value = "metadados", required = false) @Valid PublicarVersaoDocumentoRequisicao metadados) {
+        return versoes.publicarNovaVersao(eu.getId(), id, arquivo, metadados);
+    }
+
+    @GetMapping("/{id}/versoes")
+    public List<VersaoDocumentoDisponibilidadeResposta> listarVersoes(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long id) {
+        return versoes.listarVersoes(eu.getId(), id);
+    }
+
+    @GetMapping("/{id}/versoes/{versaoId}/download")
+    public ResponseEntity<byte[]> baixarVersao(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long id,
+            @PathVariable Long versaoId,
+            @RequestParam(defaultValue = "attachment") String disposicao) {
+        return respostaConteudo(versoes.baixarVersao(eu.getId(), id, versaoId), disposicao);
+    }
+
+    @GetMapping("/{id}/conteudo")
+    public ResponseEntity<byte[]> baixarConteudoAtual(
+            @AuthenticationPrincipal UsuarioAutenticado eu,
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "attachment") String disposicao) {
+        return respostaConteudo(versoes.baixarConteudoAtual(eu.getId(), id), disposicao);
+    }
+
+    private static ResponseEntity<byte[]> respostaConteudo(
+            DriveArmazenamentoPort.ConteudoVersaoDrive conteudo,
+            String disposicao) {
+        ContentDisposition cd = ("inline".equalsIgnoreCase(disposicao)
+                ? ContentDisposition.inline()
+                : ContentDisposition.attachment())
+                .filename(conteudo.nomeArquivo(), StandardCharsets.UTF_8)
+                .build();
+        MediaType mediaType = MediaType.parseMediaType(
+                conteudo.mimeType() == null ? MediaType.APPLICATION_OCTET_STREAM_VALUE : conteudo.mimeType());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, cd.toString())
+                .contentType(mediaType)
+                .body(conteudo.bytes());
     }
 }
